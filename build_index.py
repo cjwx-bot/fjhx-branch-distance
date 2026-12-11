@@ -32,9 +32,13 @@ GEO_PROXY_URL = os.environ.get("GEO_PROXY_URL", "").strip()
 # 例：https://fjhx-branch-distance.app.workbuddy.host/api/profile?sharecode=RTP3JR7MH6&name=
 PROFILE_PROXY_URL = os.environ.get("PROFILE_PROXY_URL", "").strip()
 
-# 静态版机构名称联想跨域代理：构建时注入 SUGGEST_PROXY_URL，录入时经该 URL 调主链接后端
-# /api/suggest 取高德实时相近机构名；主链接（同源）留空，使用相对路径 api/suggest。
-# 例：https://fjhx-branch-distance.app.workbuddy.host/api/suggest?sharecode=RTP3JR7MH6&name=
+# 静态版机构名称联想跨域代理：构建时注入 SUGGEST_PROXY_URL，录入时经该 URL 调公网后端
+# /api/suggest 取高德实时相近机构名（全省真实 POI）；同源部署留空，使用相对路径 api/suggest。
+# ⚠ 前置条件：必须有一个公网可访问的 Node 后端（server/server.js，含高德 Key）在跑。
+#   经实测 2026-12-11：https://fjhx-branch-distance.app.workbuddy.host 是纯静态托管，
+#   /api/* 全部 404（无后端），不可作为代理目标；注入该域名会导致高德实时联想彻底失效。
+#   正确做法：先将该 Node 后端部署到公网可访问地址，再把该地址 + /api/suggest?name= 注入本变量。
+#   未注入时前端走相对路径并如实标注「仅本地清单」，不再静默伪装成地图实时。
 SUGGEST_PROXY_URL = os.environ.get("SUGGEST_PROXY_URL", "").strip()
 
 # 街道底图瓦片同源代理：主站留空使用相对路径 api/tiles?；静态 Pages 版注入主站完整 URL
@@ -109,7 +113,7 @@ NEARBY_MANIFEST_JSON = os.path.join(BASE, "nearby_data", "manifest.json")
 with open(NEARBY_MANIFEST_JSON, "r", encoding="utf-8") as _f:
     NEARBY_MANIFEST = json.load(_f)
 NEARBY_MANIFEST_JS = json.dumps(NEARBY_MANIFEST, ensure_ascii=False, separators=(",", ":"))
-NEARBY_VER = "20261117s"   # 数据重建后递增（l：批次4qz 泉州市直核心政府组成部门8家机关负责人补齐核验并同步资料库，累计225家带来源留痕；m：批次4zq 漳州市直核心政府组成部门25家机关负责人补齐核验并同步资料库，累计250家带来源留痕；n：批次4pty 莆田市直核心政府组成部门25家机关负责人补齐核验并同步资料库，累计275家带来源留痕；o：批次4nd 宁德市直核心政府组成部门24家机关负责人补齐核验并同步资料库，累计299家带来源留痕；p：批次92 龙岩市直核心政府组成部门24家机关负责人补齐核验并同步资料库，累计323家带来源留痕；q：批次93 三明市直核心政府组成部门24家机关负责人补齐核验并同步资料库，累计347家带来源留痕；r：批次94 南平市直核心政府组成部门24家机关负责人补齐核验并同步资料库，累计371家带来源留痕；s：批次95 温州市直核心政府组成部门24家机关负责人补齐核验并同步资料库，累计395家带来源留痕），用于分片 URL 绕缓存
+NEARBY_VER = "20261125r"   # 数据重建后递增（r：事业单位清单按名称复发识别，实为学校/医院者改判类别；t：新增四层区域×机构类别统计），用于分片 URL 绕缓存
 
 # 机构名称本地联想词库（2026-11-08）：公开级画像库 8 家 + 核验资料库 4 家的规范名与别名，
 # 构建时内联。后端联想限流/不可达时前端仍即时给出候选（零网络请求），且只给已核验主体、不伪造。
@@ -214,6 +218,13 @@ PROVINCE_OF_CITY = {
     "温州市": "浙江省"
 }
 REGION_JS = json.dumps(REGION_DATA, ensure_ascii=False, separators=(",", ":"))
+
+# 「按地区机构统计查询」数据索引：由 build_region_stats.py 生成细粒度三级区域
+# （地市 / 区县·区 / 街道·镇·乡）× 机关·事业单位·公办学校·民办学校·医院·宗教组织 类别矩阵，
+# 共 1360 个区域（10 地市 + 99 区县·区 + 1251 街道·镇·乡），加总等于去重主体总数 51546，
+# 内容为 window.REGION_STATS={...}; 形式，构建时原样内联进页面。
+REGION_STATS_JS = io.open(os.path.join(BASE, "nearby_data", "region_stats.js"),
+                          "r", encoding="utf-8").read()
 PROV_JS = json.dumps(PROVINCE_OF_CITY, ensure_ascii=False, separators=(",", ":"))
 
 html = r"""<!DOCTYPE html>
@@ -316,6 +327,53 @@ html = r"""<!DOCTYPE html>
     .sug-item__d{font-size:12px;color:#6b7a99;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     .sug-item__tag{font-size:11px;color:#0b5f9e;font-weight:600}
     .sug-hint{padding:7px 11px 5px;font-size:11.5px;color:#8b98b2;border-bottom:1px solid #eef2f9;margin-bottom:3px}
+    .sug-src{display:inline-block;padding:1px 6px;border-radius:8px;font-size:11px;font-weight:600;margin-right:6px;vertical-align:1px}
+    .sug-src.geo{background:#e6f4ea;color:#137333}
+    .sug-src.local{background:#e8f0fe;color:#1967d2}
+    .sug-src.warn{background:#fef7e0;color:#a05a00}
+
+    /* 区域 × 机构类别统计面板（新增：按四层区域统计机关/事业/学校/医院/宗教等分类数量） */
+    .stats-wrap{background:var(--card);border-radius:var(--radius);box-shadow:var(--shadow);padding:15px 16px 16px}
+    .stats-head{display:flex;align-items:baseline;gap:8px;margin-bottom:11px;flex-wrap:wrap}
+    .stats-head h2{font-size:15.5px;font-weight:700;color:var(--ink)}
+    .stats-head .stat-total{font-size:12px;color:var(--brand-deep);background:var(--brand-soft);
+      border:1px solid var(--brand-line);border-radius:999px;padding:3px 11px;font-weight:700}
+    .stats-table{width:100%;border-collapse:collapse;font-size:12.5px;border-radius:10px;overflow:hidden;border:1px solid var(--line)}
+    .stats-table th,.stats-table td{border:1px solid var(--line);padding:8px 9px;vertical-align:middle;background:#fbfdff}
+    .stats-table thead th{background:var(--brand-soft);color:var(--brand-deep);font-weight:700}
+    .stats-table th.cat, .stats-table td.cat{font-weight:700}
+    .stats-table tbody tr:hover{background:var(--brand-soft)}
+    .stats-table td.num{font-variant-numeric:tabular-nums;font-weight:600;color:var(--ink)}
+    .stats-table td.ctl{color:var(--ink-2)}
+    .stats-row-total td,.stats-col-total td{font-weight:800;color:var(--brand-deep);background:#f4f7ff}
+    .stats-note{margin-top:11px;font-size:11.5px;color:var(--ink-3);line-height:1.65;background:#f7f9fc;border-radius:9px;padding:9px 10px}
+
+    /* 区域机构统计查询卡片（置于机构名称查询下方） */
+    .card__h .card__sub{font-size:11.8px;color:var(--ink-3);font-weight:400;line-height:1.45;margin-left:auto;max-width:58%;
+      white-space:normal;word-break:break-word}
+    .region-input{display:flex;flex-wrap:wrap;gap:10px;margin-top:7px;align-items:stretch}
+    .region-input .inp{flex:1 1 100%;width:100%;margin-top:6px}
+    .region-input .btn-primary{flex:2;width:auto}
+    .region-input .btn-ghost{flex:1;width:auto}
+    .region-hint{margin-top:9px;font-size:11.5px;color:var(--ink-3);line-height:1.55;background:#f7f9fc;border-radius:9px;padding:9px 10px}
+    .region-results{margin-top:14px;border-top:1px dashed var(--line);padding-top:12px}
+    .region-results__title{font-size:13px;font-weight:700;color:var(--ink);margin-bottom:9px}
+    .region-results__note{margin-top:9px;font-size:11.5px;color:var(--ink-3);line-height:1.55}
+    /* 区域统计表：固定布局 + 紧凑字号，确保 8 列在 390px 窄屏一屏内完整展示、不横向溢出 */
+    .region-table{width:100%;table-layout:fixed;border-collapse:collapse;font-size:11px;border-radius:9px;overflow:hidden;border:1px solid var(--line)}
+    .region-table th,.region-table td{border:1px solid var(--line);padding:7px 2px;vertical-align:middle;background:#fbfdff;min-width:0;text-align:center;word-break:break-all}
+    .region-table thead th{background:var(--brand-soft);color:var(--brand-deep);font-weight:700;font-size:10.5px;line-height:1.25}
+    .region-table th.cat, .region-table td.cat{font-weight:700;text-align:left;width:19%;padding-left:6px;padding-right:4px;font-size:11px}
+    .region-table td.num{font-variant-numeric:tabular-nums;font-weight:600;color:var(--ink);white-space:nowrap;font-size:10.5px}
+    .region-table td.ctl{color:var(--ink-2)}
+    .region-table td.total, .region-table .stats-row-total td{font-weight:800;color:var(--brand-deep);background:#f4f7ff}
+    .region-table tbody tr:hover{background:var(--brand-soft)}
+    .region-table .clickable{cursor:pointer}
+    .region-table thead th.clickable{color:var(--brand-deep);border-bottom:2px solid var(--brand)}
+    .region-table thead th.clickable:active{background:#e6eefc}
+    .region-table td.clickable.has-data{color:var(--brand-deep);text-decoration:underline dotted rgba(26,91,184,.45);text-underline-offset:3px}
+    .region-table td.clickable:hover{background:var(--brand-soft)}
+    .pin-card__li .a{color:var(--brand-deep)}
 
     /* 模式切换与「网点辐射查询」 */
     .mode-tabs{display:flex;gap:5px;padding:4px;background:#dfe9f7;border-radius:13px;margin-bottom:14px}
@@ -339,6 +397,9 @@ html = r"""<!DOCTYPE html>
     .rad-mini{border:1.5px solid var(--line);background:#fbfdff;border-radius:9px;padding:6px 8px;
       font-size:12px;color:var(--ink);font-family:inherit;outline:none;max-width:132px}
     .rad-mini:focus{border-color:var(--brand)}
+    .rad-mini--district{border-color:var(--brand-line);background:var(--brand-soft);max-width:172px;font-weight:600;color:var(--brand-deep)}
+    .rad-mini-label{font-size:11.5px;font-weight:700;color:var(--brand-deep);margin-left:2px;white-space:nowrap}
+    .rad-filter-sep{width:100%;height:0}
     .rad-list{display:flex;flex-direction:column;gap:8px;margin-top:10px}
     .rad-item{border:1px solid var(--line);border-radius:11px;padding:10px 11px;background:#fbfdff}
     .rad-item__top{display:flex;justify-content:space-between;gap:9px;align-items:baseline}
@@ -592,6 +653,7 @@ html = r"""<!DOCTYPE html>
       <div class="mode-tabs" role="tablist">
         <button class="mode-tab on" id="tabOrg" role="tab" aria-selected="true">机构查最近网点</button>
         <button class="mode-tab" id="tabRadius" role="tab" aria-selected="false">网点半径内机构</button>
+        <button class="mode-tab" id="tabRegion" role="tab" aria-selected="false">区域机构统计</button>
       </div>
 
       <!-- 查询卡片 -->
@@ -617,6 +679,27 @@ html = r"""<!DOCTYPE html>
           <input id="backendUrl" class="inp" type="text" placeholder="后端地址，如 https://你的域名" maxlength="200">
           <button class="btn btn-ghost" id="saveBackend" style="margin-top:10px">保存</button>
           <div class="tip" id="backendStatus" style="display:none;margin-top:10px"></div>
+        </div>
+      </section>
+
+      <!-- 区域机构统计查询（新增：录入地区，查询该区域机关/事业/学校等机构数量，置于机构名称查询下方） -->
+      <section class="card" id="regionQueryCard">
+        <div class="card__h"><span class="bar"></span><h2>区域机构统计查询</h2>
+          <span class="card__sub">按地市 / 区县·区 / 街道·镇·乡录入地区，统计该区域机关、事业单位、学校（公办 / 民办）、医院、宗教组织数量。</span>
+        </div>
+
+        <label class="fld" for="regionQueryInput">地区名称 <span class="opt">（支持地市、区县/区、街道/镇/乡，可多选录入；如：福州市、罗源县、思明区、温泉街道、岳峰镇、日溪乡）</span></label>
+        <div class="region-input">
+          <input id="regionQueryInput" class="inp" type="text" autocomplete="off" placeholder="逐个输入地区，如：福州市 / 罗源县 / 温泉街道" maxlength="80">
+          <button class="btn btn-primary" id="regionQueryBtn">🔍 查询区域统计</button>
+          <button class="btn btn-ghost" id="regionQueryReset">↻ 重置</button>
+        </div>
+        <div class="region-hint" id="regionQueryHint" style="display:none">请在上方逐个输入地区后点击「查询区域统计」。</div>
+
+        <div class="region-results" id="regionQueryResults" style="display:none">
+          <div class="region-results__title" id="regionQueryResultTitle"></div>
+          <table class="region-table" id="regionQueryTable"></table>
+          <div class="region-results__note" id="regionQueryResultNote"></div>
         </div>
       </section>
 
@@ -696,6 +779,11 @@ html = r"""<!DOCTYPE html>
             <option value="0">未标明</option>
           </select>
           <input class="rad-mini" id="radKeyword" type="text" placeholder="名称关键词" maxlength="30">
+          <div class="rad-filter-sep"></div>
+          <span class="rad-mini-label" id="radDistrictLabel">按登记区县筛选</span>
+          <select class="rad-mini rad-mini--district" id="radDistrict" title="按登记区县筛选；选项按命中数由多到少排序，可只看指定区县（如选鼓楼即可排除晋安的学校）">
+            <option value="">全部区县</option>
+          </select>
         </div>
 
         <!-- 地图视图：按经纬度等距投影自绘，不加载任何外部地图服务 -->
@@ -834,6 +922,8 @@ html = r"""<!DOCTYPE html>
 
   <script>
     window.REGION_DATA = __REGION_JS__;
+    // 区域统计索引（由 build_region_stats.py 生成，内容为自包含的 window.REGION_STATS={...}; 语句）
+    __REGION_STATS_JS__;
     window.PROVINCE_OF_CITY = __PROV_JS__;
     window.BRANCH_DATA = __BRANCH_DATA_JS__;
     window.NEARBY_MANIFEST = __NEARBY_MANIFEST_JS__;
@@ -900,13 +990,15 @@ html = r"""<!DOCTYPE html>
       return "government";
     }
 
-    // —— 行政区划索引（长名优先）——
+    // —— 行政区划索引（长名优先；含去「县/区/市」后缀的短名别名）——
+    // 短名用于识别「罗源开善寺」「思明区…」等只写简称的机构名，避免误回退省会中心。
     var DISTRICT_INDEX=(function(){
       var idx=[];
       Object.keys(REGIONS).forEach(function(city){
         var prov=PROV[city]||"福建省";
         Object.keys(REGIONS[city]).forEach(function(dist){
-          idx.push({name:dist,city:city,province:prov,center:REGIONS[city][dist]});
+          var alias=String(dist).replace(/(自治县|县|市|区)$/,"");
+          idx.push({name:dist,alias:alias,city:city,province:prov,center:REGIONS[city][dist]});
         });
       });
       idx.sort(function(a,b){return b.name.length-a.name.length;});
@@ -924,7 +1016,17 @@ html = r"""<!DOCTYPE html>
     function parseAddress(text){
       if(!text||!text.trim()) return null;
       var t=text.trim(), matched=null;
+      // ① 区县全称优先（长名优先，如「福州市晋安区」命中晋安区）
       for(var i=0;i<DISTRICT_INDEX.length;i++){ if(t.indexOf(DISTRICT_INDEX[i].name)!==-1){ matched=DISTRICT_INDEX[i]; break; } }
+      // ② 区县短名兜底：如「罗源开善寺」只写「罗源」而未写「罗源县」；取命中短名中长度最长者，
+      //    避免误回退省会（福州）中心，使最近网点落到真实所属区县。
+      if(!matched){
+        var bestLen=1;
+        for(var j=0;j<DISTRICT_INDEX.length;j++){
+          var al=DISTRICT_INDEX[j].alias;
+          if(al && al.length>=2 && al.length>bestLen && t.indexOf(al)!==-1){ matched=DISTRICT_INDEX[j]; bestLen=al.length; }
+        }
+      }
       if(matched){
         return {province:matched.province,city:matched.city,district:matched.name,
           center:{lat:matched.center[0],lng:matched.center[1]}};
@@ -1003,6 +1105,16 @@ html = r"""<!DOCTYPE html>
         resultList.appendChild(node);
       });
       renderBriefBar();
+      // 查询完成后自动把结果卡片带入视口，避免用户在长页面中误以为「未罗列网点」。
+      setTimeout(function(){
+        try{
+          var rc=$("resultCard");
+          if(rc && typeof rc.getBoundingClientRect==="function"){
+            var r=rc.getBoundingClientRect();
+            if(r.top>window.innerHeight*0.55 || r.bottom<0){ rc.scrollIntoView({behavior:"smooth",block:"start"}); }
+          }
+        }catch(err){}
+      },100);
     }
 
     // ===== 三级定位降级（2026-11-07 · B 方案：后端代理实时真实定位）=====
@@ -1120,6 +1232,34 @@ html = r"""<!DOCTYPE html>
       showProfile(name);
     }
 
+    // —— 全量登记清单核验坐标精确定位（联想点选专用）——
+    // 联想项来自 cN.js 分片时已带 ci/ri 及真实经纬度，直接据此测算最近网点，
+    // 避免丢弃坐标后走「行政区划中心近似」而回退到省会（如「罗源开善寺」误落到福州中心）。
+    function applyFullCoord(name, ci, ri, token){
+      loadChunk(ci).then(function(rows){
+        if(token!==sugToken) return;             // 期间用户又改动输入，作废本次结果
+        var r=rows && rows[ri];
+        if(!r || !r[5] || !r[6]){ searchBtn.click(); return; }
+        var lat=r[5], lng=r[6], dist=r[3]||"";
+        var items=computeItems({lat:lat,lng:lng});
+        var am=parseAddress(name);
+        var hint={province:(am&&am.province)||"福建省",city:(am&&am.city)||"",district:dist,
+          center:{lat:lat,lng:lng}};
+        lastBackend=null;
+        orgBadge.className="orgbadge";
+        orgBadge.style.display="block";
+        orgBadge.innerHTML="✓ 已按全量登记清单核验坐标定位：<b>"+esc(name)+"</b>"+
+          (r[4]?" · "+esc(r[4]):"")+
+          ((am&&am.city)?(" · "+esc(am.city)):"")+(dist?esc(dist):"")+
+          " · 公开登记坐标（"+lat+", "+lng+"）";
+        lastQuery={name:name,mode:"coord",region:hint,
+          geo:{title:name,address:r[4]||"",lat:lat,lng:lng,source:"公开登记清单",provider:"全量机构登记坐标"},
+          intel:null,items:items,geoNote:""};
+        renderResult(items,"该机构全量清单核验坐标","");
+        showProfile(name);
+      }).catch(function(){ if(token===sugToken) searchBtn.click(); });
+    }
+
     // 单位画像内联卡片：经跨域代理 PROFILE_PROXY（静态托管）或同源 /api/profile（主链接）调取启信慧眼画像，
     // 前端零 Key、不直连商业数据域名；未取得则不展示卡片。
     var profToken = 0;
@@ -1171,11 +1311,32 @@ html = r"""<!DOCTYPE html>
       showProfile(name);
     }
 
+    // 名称归一化：用户录入「福州市第十五中学」，登记规范名为「福州第十五中学」（多一个「市」字），
+    // 高德与模糊索引都可能漏配。查询前用全量清单的高分候选归一到规范名，再走定位，确保查得到。
+    // 严格条件避免误归一：查询>=6字 + 去行政字核心词完全一致 + 分数>=780。
+    // 「教育局」等短泛词不满足，保持原词；「福州第三中学」核心词不同，也不归一。
+    function normalizeOrgName(name, cb){
+      function core(s){ return String(s||"").replace(/[省市县区自治]/g,""); }
+      function doNorm(){
+        if(!SUGGEST_INDEX||!SUGGEST_INDEX.length){ cb(name); return; }
+        var s=fuzzySuggest(name,1);
+        if(!s.length){ cb(name); return; }
+        var top=s[0], qc=String(name).replace(/\s+/g,"");
+        if(qc.length>=6 && top.s>=780 && core(top.name)===core(qc)){ cb(top.name); return; }
+        cb(name);
+      }
+      if(SUGGEST_INDEX) doNorm();
+      else if(typeof loadSuggestIndex==="function") loadSuggestIndex().then(doNorm).catch(function(){ cb(name); });
+      else cb(name);
+    }
     searchBtn.addEventListener("click",function(){
       var name=orgNameInput.value.trim();
       if(!name){ toast("请输入机构名称"); orgNameInput.focus(); return; }
       if(BACKEND_URL){ doBackendSearch(name); return; }
-      doIntelSearch(name);
+      normalizeOrgName(name,function(nm){
+        if(nm!==name){ orgNameInput.value=nm; toast("已按登记规范名「"+nm+"」查询"); }
+        doIntelSearch(nm);
+      });
     });
     // ===== 机构名称实时联想（2026-11-08）=====
     // 双来源：① 构建时内联的已核验机构名/别名（零网络，限流或后端不可达时仍可用）；
@@ -1200,6 +1361,61 @@ html = r"""<!DOCTYPE html>
       });
       return out;
     }
+    // —— 全量机构本地联想索引（异步按需加载，首屏不阻塞）——
+    // 索引 51546 条，存 [名称,类别位,区划,分片号,行号]，首次输入时加载一次驻留内存。
+    // 让「福州第三中学」这类非核验主体也能提示相近机构（如「福州市第三十九中学」）。
+    var SUGGEST_INDEX=null, suggestIndexPromise=null;
+    function loadSuggestIndex(){
+      if(SUGGEST_INDEX) return Promise.resolve(SUGGEST_INDEX);
+      if(suggestIndexPromise) return suggestIndexPromise;
+      suggestIndexPromise=new Promise(function(res,rej){
+        var s=document.createElement("script"), done=false;
+        s.src="nearby_data/suggest_index.js?v="+NEARBY_VER;
+        s.onload=function(){ if(done) return; done=true;
+          SUGGEST_INDEX=window.SUGGEST_INDEX||[]; res(SUGGEST_INDEX); };
+        s.onerror=function(){ if(done) return; done=true; rej(new Error("suggest-index-failed")); };
+        document.head.appendChild(s);
+      });
+      return suggestIndexPromise;
+    }
+    // 模糊评分：连续子串 → 去行政字核心词 → 逐字有序；长查询更严格。
+    // 「福州市第十五中学」与登记规范名「福州第十五中学」仅差一个「市」字，
+    // 旧版逐字有序匹配被插入的行政字打断、覆盖率不足 0.6 而返回 -1，导致无联想。
+    // 增加去除「省/市/县/区/自治」等行政字后的核心词比对，兼顾召回与防误配。
+    function fuzzyScore(q,nm){
+      var qc=String(q||"").replace(/\s+/g,""), n=String(nm||"");
+      if(!qc||!n) return -1;
+      var p=n.replace(/\s+/g,""), idx=p.indexOf(qc);
+      if(idx>=0) return 1000 - idx - (p.length-qc.length)*0.1; // 连续命中最高
+      if(qc.length<2) return -1;
+      // 去行政字后的核心词比对（如 福州市第十五中学 ↔ 福州第十五中学）
+      var core=function(s){ return s.replace(/[省市县区自治]/g,""); };
+      var qc2=core(qc), p2=core(p);
+      if(qc2.length>=2 && p2.indexOf(qc2)>=0) return 800 - p2.indexOf(qc2) - Math.abs(p2.length-qc2.length)*0.5;
+      if(qc2.length>=2 && qc2.indexOf(p2)>=0 && p2.length>=3) return 750 - (qc2.length-p2.length)*0.5;
+      // 逐字有序命中（允许中间插字），命中率需 >= 0.6
+      var qi=0, hit=0;
+      for(var i=0;i<p.length && qi<qc.length;i++){ if(p.charAt(i)===qc.charAt(qi)){ qi++; hit++; } }
+      var cover=qi/qc.length;
+      if(cover<0.6) return -1;
+      return 100*cover - (p.length-qc.length)*0.05; // 覆盖率越高、名称越贴合越靠前
+    }
+    function fuzzySuggest(q,limit){
+      if(!SUGGEST_INDEX||!SUGGEST_INDEX.length) return [];
+      var scored=[];
+      for(var i=0;i<SUGGEST_INDEX.length;i++){
+        var row=SUGGEST_INDEX[i], sc=fuzzyScore(q,row[0]);
+        if(sc>=0) scored.push({s:sc,row:row});
+      }
+      scored.sort(function(a,b){ return b.s-a.s; });
+      var out=[], seen={};
+      for(var j=0;j<scored.length && out.length<(limit||8);j++){
+        var r=scored[j].row, nm=r[0];
+        if(seen[nm]) continue; seen[nm]=1;
+        out.push({name:nm, district:r[2]||"", cat:r[1], ci:r[3], ri:r[4], local:false, full:true, s:scored[j].s});
+      }
+      return out;
+    }
     function mergeSug(remote){
       var seen={}, out=[];
       localSuggest(orgNameInput.value.trim()).forEach(function(x){
@@ -1210,13 +1426,25 @@ html = r"""<!DOCTYPE html>
       });
       return out.slice(0,8);
     }
+    // 联想来源徽标：local=本地清单（高德未就绪）、geo=高德实时、pending=检索中、warn=未就绪原因。
+    // 目的：如实告知用户当前下拉是「本地登记清单」还是「地图实时 POI」，不再静默降级。
+    var sugGeoStatus="pending", sugGeoReason="";
+    function sourceBadge(){
+      if(sugGeoStatus==="geo")    return '<span class="sug-src geo">地图实时 POI</span>';
+      if(sugGeoStatus==="pending")return '<span class="sug-src local">检索中…</span>';
+      var reason=sugGeoReason?esc(sugGeoReason):"";
+      return '<span class="sug-src warn" title="'+reason+'">仅本地清单</span>';
+    }
     function renderSug(list, note){
       sugItems=list||[]; sugIndex=-1;
       if(!sugItems.length){ sugList.classList.remove("show"); sugList.innerHTML=""; return; }
-      var h='<div class="sug-hint">'+esc(note||"相近机构名称 · 点击直接查询")+'</div>';
+      var h='<div class="sug-hint">'+sourceBadge()+esc(note||"相近机构名称 · 点击直接查询")+'</div>';
       sugItems.forEach(function(x,i){
-        var sub=x.local ? "本行已核验资料库 · 规范机构全称"
-                        : ((x.district?esc(x.district)+" · ":"")+esc(x.address||"公开地图相近机构"));
+        var sub;
+        if(x.local) sub="本行已核验资料库 · 规范机构全称";
+        else if(x.full) sub=(x.district?esc(x.district)+" · ":"")+(CAT_NAMES[x.cat]||"公开登记机构")
+                           +" · 全量清单";
+        else sub=((x.district?esc(x.district)+" · ":"")+esc(x.address||"公开地图相近机构"));
         h+='<div class="sug-item" data-i="'+i+'"><div class="sug-item__n">'+esc(x.name)+
            (x.local?' <span class="sug-item__tag">已核验</span>':'')+'</div>'+
            '<div class="sug-item__d">'+sub+'</div></div>';
@@ -1233,31 +1461,72 @@ html = r"""<!DOCTYPE html>
     }
     function chooseSug(i){
       var x=sugItems[i]; if(!x) return;
-      sugToken++;
+      var my=++sugToken;
       orgNameInput.value=x.name;
       hideSug();
-      searchBtn.click();          // 选中即回填并直接查询最近网点
+      // 全量清单候选带 ci/ri：直接用核验坐标精确定位，避免回退行政区划中心
+      if(x.full && x.ci!=null && x.ri!=null){ applyFullCoord(x.name,x.ci,x.ri,my); return; }
+      searchBtn.click();          // 其余候选：回填并直接查询最近网点
     }
     function runSug(){
       var q=orgNameInput.value.trim();
       if(q.length<2){ hideSug(); return; }
       var my=++sugToken;
-      renderSug(localSuggest(q), "本行已核验资料库 · 正在检索公开地图…");  // 本地候选即时可见
-      var url=SUGGEST_PROXY ? (SUGGEST_PROXY+encodeURIComponent(q))
-                            : ("api/suggest?name="+encodeURIComponent(q));
-      if(sugCtrl){ try{ sugCtrl.abort(); }catch(e){} }
-      sugCtrl=(typeof AbortController!=="undefined")?new AbortController():null;
-      var opt=sugCtrl?{signal:sugCtrl.signal,headers:{"Accept":"application/json"}}
-                     :{headers:{"Accept":"application/json"}};
-      fetch(url,opt)
-        .then(function(r){ return (r && r.ok) ? r.json() : null; })
-        .then(function(j){
-          if(my!==sugToken) return;
-          var remote=(j && j.found && j.suggestions) ? j.suggestions : [];
-          renderSug(mergeSug(remote),
-            remote.length ? "相近机构名称 · 高德地图实时检索" : "本行已核验资料库（实时检索暂不可用）");
-        })
-        .catch(function(){ /* 网络异常/取消：保留已展示的本地候选，不弹错、不伪造 */ });
+      sugGeoStatus="pending"; sugGeoReason="";   // 每次输入重置来源状态
+      // ① 已核验资料库候选即时可见（零网络）
+      var base=localSuggest(q), note="本行已核验资料库 · 正在检索全量机构清单…";
+      renderSug(base.slice(0,8), note);
+      // ② 全量机构本地索引（异步加载一次，随后全在本地匹配，覆盖「福州第三中学」等普通主体）
+      loadSuggestIndex().then(function(){
+        if(my!==sugToken) return;
+        var full=fuzzySuggest(q,8);
+        var merged=[];
+        base.forEach(function(x){ if(!merged.some(function(y){return y.name===x.name;})) merged.push(x); });
+        full.forEach(function(x){ if(!merged.some(function(y){return y.name===x.name;})) merged.push(x); });
+        merged=merged.slice(0,8);
+        // 此时高德实时尚未返回：如实标注「仅本地清单」，并说明后续会尝试高德
+        if(sugGeoStatus==="pending"){ sugGeoStatus="local"; sugGeoReason="高德实时检索中…"; }
+        if(merged.length) renderSug(merged, "相近机构名称 · 点击直接查询");
+        else renderSug([], "未找到相近机构，请检查名称后重试");
+        // ③ 高德实时检索作为补充（静态版代理不可达时静默忽略，保留本地结果）
+        var url=SUGGEST_PROXY ? (SUGGEST_PROXY+encodeURIComponent(q))
+                              : ("api/suggest?name="+encodeURIComponent(q));
+        if(sugCtrl){ try{ sugCtrl.abort(); }catch(e){} }
+        sugCtrl=(typeof AbortController!=="undefined")?new AbortController():null;
+        var opt=sugCtrl?{signal:sugCtrl.signal,headers:{"Accept":"application/json"}}
+                       :{headers:{"Accept":"application/json"}};
+        fetch(url,opt)
+          .then(function(r){ return (r && r.ok) ? r.json() : null; })
+          .then(function(j){
+            if(my!==sugToken) return;
+            var remote=(j && j.found && j.suggestions) ? j.suggestions : [];
+            if(!remote.length){
+              // 无实时结果：保留本地候选，但如实标注未就绪及原因（配额/未配置/字面无匹配）
+              sugGeoStatus="warn";
+              sugGeoReason=(j && j.reason==="quota-exceeded")?"地图配额限流"
+                :(j && j.reason==="no-key")?"服务端未配置密钥"
+                :(j && j.reason==="upstream-unavailable")?"地图服务暂不可用"
+                :"地图未匹配到相关机构";
+              if(merged.length) renderSug(merged, "相近机构名称 · 点击直接查询（高德实时未就绪："+esc(sugGeoReason)+"）");
+              return;
+            }
+            sugGeoStatus="geo"; sugGeoReason="";
+            var all=mergeSug(remote);
+            // 把全量本地候选也合入（mergeSug 只含 local+remote）
+            full.forEach(function(x){ if(!all.some(function(y){return y.name===x.name;})) all.push(x); });
+            renderSug(all.slice(0,8), "相近机构名称 · 点击直接查询");
+          })
+          .catch(function(){
+            /* 网络异常/取消：保留已展示的全量本地候选，但标注高德未就绪 */
+            if(my!==sugToken) return;
+            sugGeoStatus="warn"; sugGeoReason="后端不可达";
+            if(merged.length) renderSug(merged, "相近机构名称 · 点击直接查询（高德实时未就绪：后端不可达，静态页无后端）");
+          });
+      }).catch(function(){
+        if(my!==sugToken) return;
+        sugGeoStatus="warn"; sugGeoReason="全量清单未加载";
+        if(base.length) renderSug(base.slice(0,8), "本行已核验资料库（4家）");
+      });
     }
     orgNameInput.addEventListener("input",function(){
       if(sugTimer) clearTimeout(sugTimer);
@@ -1623,19 +1892,268 @@ html = r"""<!DOCTYPE html>
     // 不调用任何后端接口、不携带任何 Key 或凭据，静态托管与同源部署行为一致。
     var MANIFEST = window.NEARBY_MANIFEST || {cities:[],total:0,catLabels:{},levelLabels:{}};
     var NEARBY_VER = window.NEARBY_VER || "1";
-    var tabOrg=$("tabOrg"), tabRadius=$("tabRadius"),
+    var tabOrg=$("tabOrg"), tabRadius=$("tabRadius"), tabRegion=$("tabRegion"),
         branchInput=$("branchName"), branchSug=$("branchSug"), branchPicked=$("branchPicked"),
         radiusInput=$("radiusKm"), radiusBtn=$("radiusBtn"), radiusReset=$("radiusReset"),
         radSummary=$("radSummary"), radStat=$("radStat"), radFilter=$("radFilter"),
         radList=$("radList"), radPager=$("radPager"), radPrev=$("radPrev"), radNext=$("radNext"),
         radPageInfo=$("radPageInfo"), radNote=$("radNote"),
-        radLevel=$("radLevel"), radKeyword=$("radKeyword");
+        radLevel=$("radLevel"), radKeyword=$("radKeyword"), radDistrict=$("radDistrict");
 
     // 地图视图：经纬度等距投影自绘，不依赖任何地图 SDK / 瓦片 / Key
     // 主类别互斥位：1 机关 / 2 事业单位 / 4 公办学校 / 8 民办学校 / 16 医院 / 32 宗教组织；0 复合兜底。
     var CAT_COLORS={1:"#e05345",2:"#1a5bb8",4:"#1f9d57",8:"#0f9e78",16:"#c0397a",32:"#8a5a2b",0:"#d98a12"};
     var CAT_NAMES={1:"机关",2:"事业单位",4:"公办学校",8:"民办学校",16:"医院",32:"宗教组织"};
+    var CAT_SHORT={1:"机关",2:"事业",4:"公办",8:"民办",16:"医院",32:"宗教"};
     var CAT_BITS=[1,2,4,8,16,32];
+
+    // ===== 区域机构统计查询（按地区录入，统计机关/事业/学校/医院/宗教等数量，置于机构名称查询下方）=====
+    var REGION_STATS = window.REGION_STATS || {regions:[],cats:[]};
+    var regionQueryInput=$("regionQueryInput"), regionQueryBtn=$("regionQueryBtn"),
+        regionQueryReset=$("regionQueryReset"), regionQueryHint=$("regionQueryHint"),
+        regionQueryResults=$("regionQueryResults"), regionQueryResultTitle=$("regionQueryResultTitle"),
+        regionQueryTable=$("regionQueryTable"), regionQueryResultNote=$("regionQueryResultNote");
+    var CAT_ORDER=[1,2,4,8,16,32];
+    var regionQuerySelected=[]; // 已解析的已选地区 [{level,name,key,matrix}]
+
+    function regionMatchesReg(regions,name){
+      name=String(name).trim(); if(!name) return null;
+      // 层级优先级：省 > 地市 > 区县·区 > 街道·镇·乡。避免裸名「福州」误命中 district 裸名条目，
+      // 应先命中地级市「福州市」（其 alias=裸名「福州」）。录入名统一补全/剥离后缀生成候选。
+      var variants=[name];
+      if(name.length>1){
+        if(name.endsWith("县")||name.endsWith("区")||name.endsWith("市")||name.endsWith("省"))
+          variants.push(name.slice(0,-1));
+        else variants.push(name+"市"); // 「福州」→ 候选「福州市」
+      }
+      var prio={province:0,city:1,district:2,street:3};
+      var cands=regions.slice().sort(function(a,b){ return (prio[a.level]||9)-(prio[b.level]||9); });
+      // 精确匹配（name/key/alias 任一相等）
+      for(var i=0;i<cands.length;i++){
+        var r=cands[i];
+        if(variants.some(function(v){return v===r.name||v===r.key||v===r.alias;})) return r;
+      }
+      // 子串匹配（退化解，同样按层级优先）
+      for(var i=0;i<cands.length;i++){
+        var r=cands[i];
+        for(var j=0;j<variants.length;j++){
+          var v=variants[j];
+          if(v && ((r.name||"").indexOf(v)>=0 || (r.key||"").indexOf(v)>=0)) return r;
+        }
+      }
+      return null;
+    }
+    // 解析录入的地区名：逐个匹配到 REGION_STATS 三级区域（地市/区县·区/街道·镇·乡），未命中返回 null
+    function resolveRegions(inputText){
+      var regs=REGION_STATS.regions||[], list=[];
+      var texts=[];
+      // 支持按换行、逗号、分号分隔逐个录入
+      texts=String(inputText).split(/[\n,;]/).map(function(s){return s.trim();}).filter(Boolean);
+      function pushReg(r){
+        if(!r) return;
+        if(list.some(function(o){return o.level===r.level && o.name===r.name;})) return;
+        list.push({level:r.level,name:r.name,key:r.key,matrix:r.matrix,
+                   ci:r.ci,srcs:r.srcs,refs:r.refs});
+      }
+      for(var i=0;i<texts.length;i++){
+        var r=regionMatchesReg(regs,texts[i]);
+        if(!r) continue;
+        if(r.level==="province" && r.srcs && r.srcs.length){
+          // 录入「福建」→ 展开为其所辖九个地市，逐个列出各地市六类统计，合计行即全省汇总
+          r.srcs.forEach(function(s){
+            var city=null;
+            for(var k=0;k<regs.length;k++){ if(regs[k].level==="city" && regs[k].ci===s[0]){ city=regs[k]; break; } }
+            pushReg(city);
+          });
+        }else{
+          pushReg(r);
+        }
+      }
+      return list; // 返回全新列表，不累积全局，确保每次查询以本次录入为准
+    }
+    // 渲染查询结果表（含各类别数量与合计）
+    function renderRegionQuery(){
+      var regs=regionQuerySelected;
+      if(!regs.length){
+        regionQueryResults.style.display="none";
+        regionQueryHint.style.display="block";
+        return;
+      }
+      regionQueryHint.style.display="none";
+      regionQueryResults.style.display="block";
+      regionQueryResultTitle.textContent="所选地区统计（共 "+regs.length+" 个地区，点击栏目名称或数字可查看具体单位明细）";
+      // 完整表 HTML：表头 + 地区明细行 + 合计行。栏目名称与数字单元格可点击，弹出该区域该类别单位明细。
+      var html='<table class="region-table"><thead><tr><th class="cat">地区</th>';
+      CAT_ORDER.forEach(function(k){ html+='<th class="ctl clickable" data-cat="'+k+'" title="'+(CAT_NAMES[k]||"")+'">'+(CAT_SHORT[k]||"")+'</th>'; });
+      html+='<th class="ctl total">合计</th></tr></thead><tbody>';
+      var sum=[0,0,0,0,0,0];
+      var grand=0; // 各明细行全类别加总的累加值，用于合计行「总计」
+      regs.forEach(function(r,ri){
+        if(!r.matrix) return;
+        var rowsum=0; // 单地区各类别全加总，用作该行「合计」列
+        var row='<tr><td class="cat"><b style="color:var(--brand-deep)">'+esc(r.name)+'</b></td>';
+        CAT_ORDER.forEach(function(k,ci){
+          var v=(r.matrix&&r.matrix[ci])||0;
+          var cls='num clickable'+(v?' has-data':'');
+          row+='<td class="'+cls+'" data-cat="'+k+'" data-reg="'+ri+'">'+v+'</td>';
+          sum[ci]+=v;
+          rowsum+=v;
+        });
+        row+='<td class="num total">'+rowsum+'</td></tr>';
+        html+=row;
+        grand+=rowsum; // 每地区一行，累加其全类别合计，供合计行「总计」
+      });
+      html+='<tr class="stats-row-total"><td class="cat">合计</td>';
+      CAT_ORDER.forEach(function(k,ci){ html+='<td class="num">'+sum[ci]+'</td>'; });
+      html+='<td class="num total">'+grand+'</td></tr>';
+      html+='</tbody></table>';
+      regionQueryTable.innerHTML=html;
+      // 数据来源标注
+      regionQueryResultNote.textContent="数据来源：按统一社会信用代码去重后的主体清单，按省/地市/区县·区/街道·镇·乡四级区域归集，仅列示公开登记信息，供行内政务合作分类参考；点击类别名称或数字可查看具体单位明细。";
+    }
+
+    // —— 点击类别栏目/数字 → 加载对应地市分片，反查具体单位明细，复用 pinModal 展示 ——
+    var regionDetailLoading=false;
+    function catName(k){ return CAT_NAMES[k]||("类别"+k); }
+    // 按区域的 srcs/refs 从分片中筛出指定类别的单位行
+    function collectRegionUnits(reg,catBit,chunks){
+      var out=[], seen={};
+      function addRow(chunkIdx,rowIdx){
+        var arr=chunks[chunkIdx]; if(!arr) return;
+        var row=arr[rowIdx]; if(!row) return;
+        if(Number(row[1])!==Number(catBit)) return; // 类别位互斥匹配
+        var nm=String(row[0]||"").trim(); if(!nm||seen[nm]) return;
+        seen[nm]=1;
+        out.push({n:nm, d:String(row[3]||""), a:String(row[4]||"")});
+      }
+      if(reg.refs && reg.refs.length){ // 街道：精确行引用
+        reg.refs.forEach(function(p){ addRow(p[0],p[1]); });
+      }else if(reg.srcs && reg.srcs.length){ // 省/市/区县：分片 + 可选区县名
+        reg.srcs.forEach(function(s){
+          var ci=s[0], dname=s[1], arr=chunks[ci];
+          if(!arr) return;
+          for(var i=0;i<arr.length;i++){
+            var row=arr[i];
+            if(Number(row[1])!==Number(catBit)) continue;
+            if(dname && String(row[3]||"").trim()!==dname) continue;
+            var nm=String(row[0]||"").trim(); if(!nm||seen[nm]) return;
+            seen[nm]=1;
+            out.push({n:nm, d:String(row[3]||""), a:String(row[4]||"")});
+          }
+        });
+      }
+      return out;
+    }
+    function showRegionDetail(regIdx,catBit){
+      var reg=regionQuerySelected[regIdx]; if(!reg) return;
+      var need={};
+      if(reg.refs) reg.refs.forEach(function(p){ need[p[0]]=1; });
+      if(reg.srcs) reg.srcs.forEach(function(s){ need[s[0]]=1; });
+      var ids=Object.keys(need).map(Number);
+      if(!ids.length){ openUnitList([],reg,catBit); return; }
+      if(regionDetailLoading) return;
+      regionDetailLoading=true;
+      openLoading("正在加载"+esc(reg.name)+" · "+catName(catBit)+"单位明细…");
+      Promise.all(ids.map(function(i){ return loadChunk(i).catch(function(){ return []; }); }))
+        .then(function(chunks){
+          regionDetailLoading=false;
+          var map={}; ids.forEach(function(id,k){ map[id]=chunks[k]; });
+          var list=collectRegionUnits(reg,catBit,map);
+          openUnitList(list,reg,catBit);
+        });
+    }
+    function openLoading(msg){
+      pinCard.innerHTML='<div class="pin-card__hd"><div class="pin-card__ttl">'+msg+'</div></div>';
+      pinModal.classList.add("on");
+    }
+    function openUnitList(list,reg,catBit){
+      var arr=list.map(function(x){ return {n:x.n,addr:x.a||x.d||"地址未收录",d:x.d}; });
+      var rows='<div class="pin-card__hd"><div class="pin-card__ttl">'+esc(reg.name)+" · "+catName(catBit)+
+        ' 单位明细（'+arr.length+' 家）</div><button class="pin-card__x" data-close="1" aria-label="关闭">×</button></div>'+
+        '<p class="pin-card__sub">下列为构成该统计数字的具体单位；点击单位可查看主要信息。</p>';
+      if(!arr.length){
+        rows+='<div class="tip">该区域该类别暂无可展示的单位明细。</div>';
+      }else{
+        var LIM=200;
+        arr.slice(0,LIM).forEach(function(x,i){
+          rows+='<div class="pin-card__li" data-pi="'+i+'"><div class="a">'+(i+1)+'. '+esc(x.n)+'</div>'+
+                '<div class="b">'+esc(x.addr)+'</div></div>';
+        });
+        if(arr.length>LIM) rows+='<div class="pin-card__more">仅展示前 '+LIM+' 家，共 '+arr.length+' 家。</div>';
+      }
+      pinCard.innerHTML=rows;
+      pinCard._items=arr.map(function(x){ return {n:x.n,a:x.addr,d:x.d,lv:"",cat:catName(catBit)}; });
+      pinModal.classList.add("on");
+    }
+    regionQueryTable.addEventListener("click",function(e){
+      var t=e.target;
+      while(t && t!==regionQueryTable && !(t.getAttribute && (t.getAttribute("data-cat")!==null))) t=t.parentNode;
+      if(!t || t===regionQueryTable) return;
+      var cat=parseInt(t.getAttribute("data-cat"),10); if(!cat) return;
+      var regEl=t.getAttribute("data-reg");
+      if(regEl!==null && regEl!=="") showRegionDetail(parseInt(regEl,10),cat);
+      else { // 点击栏目名称：汇总所有已选地区该类别，等待全部加载后一次性展示
+        if(regionDetailLoading) return;
+        regionDetailLoading=true;
+        openLoading("正在加载所选地区 · "+catName(cat)+"单位明细…");
+        var jobs=regionQuerySelected.map(function(r){
+          var need={};
+          if(r.refs) r.refs.forEach(function(p){ need[p[0]]=1; });
+          if(r.srcs) r.srcs.forEach(function(s){ need[s[0]]=1; });
+          var ids=Object.keys(need).map(Number);
+          return Promise.all(ids.map(function(i){ return loadChunk(i).catch(function(){ return []; }); }))
+            .then(function(chunks){
+              var map={}; ids.forEach(function(id,k){ map[id]=chunks[k]; });
+              return collectRegionUnits(r,cat,map);
+            });
+        });
+        Promise.all(jobs).then(function(groups){
+          regionDetailLoading=false;
+          var merged=[], seen={};
+          groups.forEach(function(g){ g.forEach(function(u){ if(!seen[u.n]){ seen[u.n]=1; merged.push(u); } }); });
+          openUnitList(merged,{name:"所选地区"},cat);
+        });
+      }
+    });
+    regionQueryInput.addEventListener("input",function(){
+      regionQuerySelected=[];
+      regionQueryResults.style.display="none";
+      regionQueryHint.style.display="block";
+    });
+    regionQueryBtn.addEventListener("click",function(){
+      var list=resolveRegions(regionQueryInput.value);
+      regionQuerySelected=list;
+      renderRegionQuery();
+    });
+    regionQueryReset.addEventListener("click",function(){
+      regionQueryInput.value="";
+      regionQuerySelected=[];
+      regionQueryResults.style.display="none";
+      regionQueryHint.style.display="block";
+    });
+    // 默认提示
+    regionQueryHint.textContent="支持按省、地市、区县/区、街道/镇/乡逐级录入（如：福建、福州市、罗源县、温泉街道），输入后点击「查询区域统计」；点击类别名称或数字可查看具体单位。";
+    renderRegionQuery();
+
+    function setMode(m){
+      var isRad=(m==="radius"), isReg=(m==="region"), isOrg=(m==="org");
+      // 三个模式互斥：机构查最近网点 / 网点半径内机构 / 区域机构统计（独立页）
+      tabOrg.classList.toggle("on",isOrg); tabRadius.classList.toggle("on",isRad); tabRegion.classList.toggle("on",isReg);
+      tabOrg.setAttribute("aria-selected",isOrg?"true":"false");
+      tabRadius.setAttribute("aria-selected",isRad?"true":"false");
+      tabRegion.setAttribute("aria-selected",isReg?"true":"false");
+      $("orgCard").style.display=isOrg?"":"none";
+      $("resultCard").style.display=isOrg?"":"none";
+      $("regionQueryCard").style.display=isReg?"":"none"; // 区域机构统计查询仅在独立页显示
+      $("radiusCard").style.display=isRad?"":"none";
+      $("radResultCard").style.display=isRad?"":"none";
+      var sub=document.querySelector(".top__sub");
+      if(sub) sub.textContent=isReg
+        ? "录入省 / 地市 / 区县·区 / 街道·镇·乡，统计该区域机关、事业单位、公办与民办学校、医院、宗教组织数量，可点击查看具体单位明细。"
+        : isRad
+        ? "选择本行网点并录入公里半径，查询范围内机关、事业单位、学校、医院与宗教组织。福建全省及浙江温州适用。"
+        : "输入机构名称（模糊即可），自动匹配距离最近的福建海峡银行网点。福建全省及浙江温州适用。";
+    }
     var radView="map", radViewMap=$("radViewMap"), radViewList=$("radViewList"),
         mapWrap=$("radMapWrap"), mapBox=$("radMap"), mapSvg=$("radSvg"),
         radG=$("radG"), radPins=$("radPins"), radOvl=$("radOvl"), radClipRect=$("radClipRect"),
@@ -1647,22 +2165,10 @@ html = r"""<!DOCTYPE html>
         mapScale=1, mapPanX=0, mapPanY=0, mapBuckets=[], mapDrag=null, mapMoved=false, mapResizeTimer=null,
         tilesOn=true, tilesAvailable=true, tileEls={}, tileOk=0, tileErr=0;
 
-    function setMode(m){
-      var isRad=(m==="radius");
-      tabOrg.classList.toggle("on",!isRad); tabRadius.classList.toggle("on",isRad);
-      tabOrg.setAttribute("aria-selected",isRad?"false":"true");
-      tabRadius.setAttribute("aria-selected",isRad?"true":"false");
-      $("orgCard").style.display=isRad?"none":"";
-      $("resultCard").style.display=isRad?"none":"";
-      $("radiusCard").style.display=isRad?"":"none";
-      $("radResultCard").style.display=isRad?"":"none";
-      var sub=document.querySelector(".top__sub");
-      if(sub) sub.textContent=isRad
-        ? "选择本行网点并录入公里半径，查询范围内机关、事业单位、学校、医院与宗教组织。福建全省及浙江温州适用。"
-        : "输入机构名称（模糊即可），自动匹配距离最近的福建海峡银行网点。福建全省及浙江温州适用。";
-    }
     tabOrg.addEventListener("click",function(){ setMode("org"); });
     tabRadius.addEventListener("click",function(){ setMode("radius"); });
+    tabRegion.addEventListener("click",function(){ setMode("region"); });
+    setMode("org"); // 初始默认仅显示「机构查最近网点」，区域统计查询移入独立页
 
     // —— 本行网点模糊联想：91 家权威网点本地匹配，零网络请求 ——
     var pickedBranch=null, branchItems=[], branchActive=-1, branchTimer=null;
@@ -1778,7 +2284,7 @@ html = r"""<!DOCTYPE html>
         radList.innerHTML=""; return;
       }
       radCenter=pickedBranch; radKm=km; radCat=0; radPage=1;
-      radLevel.value=""; radKeyword.value=""; setChipState();
+      radLevel.value=""; radKeyword.value=""; radDistrict.value=""; setChipState();
       var box=bboxFor(pickedBranch.lat,pickedBranch.lng,km);
       var need=(MANIFEST.cities||[]).filter(function(c){ return boxHit(box,c.bbox); });
       radStat.style.display="none"; radFilter.style.display="none";
@@ -1805,6 +2311,13 @@ html = r"""<!DOCTYPE html>
         });
         out.sort(function(a,b){ return a.km-b.km || (a.n<b.n?-1:a.n>b.n?1:0); });
         radAll=out;
+        // 动态填充「登记区县」筛选项（按命中数量降序），便于用户排除相邻区县的结果
+        var dcount={};
+        out.forEach(function(x){ var d=String(x.d||"").trim(); if(d) dcount[d]=(dcount[d]||0)+1; });
+        var dnames=Object.keys(dcount).sort(function(a,b){ return dcount[b]-dcount[a] || (a<b?-1:a>b?1:0); });
+        var dh='<option value="">全部区县</option>';
+        dnames.forEach(function(d){ dh+='<option value="'+esc(d)+'">'+esc(d)+'（'+dcount[d]+'）</option>'; });
+        radDistrict.innerHTML=dh; radDistrict.value="";
         radView="map"; mapScale=1; mapPanX=0; mapPanY=0;
         applyRadFilter();
         // 查询完成后视口自动移到地图，形成「点查询 → 进入地图界面」的连续体验
@@ -1821,10 +2334,11 @@ html = r"""<!DOCTYPE html>
       });
     }
     function applyRadFilter(){
-      var lv=radLevel.value, kw=radKeyword.value.trim().toLowerCase();
+      var lv=radLevel.value, kw=radKeyword.value.trim().toLowerCase(), dist=radDistrict.value;
       radShown=radAll.filter(function(x){
         if(radCat && !(x.c & radCat)) return false;
         if(lv!=="" && String(x.l)!==lv) return false;
+        if(dist && String(x.d||"")!==dist) return false;
         if(kw && x.n.toLowerCase().indexOf(kw)<0) return false;
         return true;
       });
@@ -1844,7 +2358,8 @@ html = r"""<!DOCTYPE html>
       radStat.style.display="flex"; radFilter.style.display="flex";
       radSummary.className="tip";
       radSummary.innerHTML="以 <b>"+esc(radCenter.name)+"</b> 为圆心、半径 <b>"+radKm+" km</b>，命中 <b>"+total+
-        "</b> 家主体"+(shown!==total?"，当前筛选显示 "+shown+" 家":"")+"；按直线距离由近及远排列。";
+        "</b> 家主体"+(shown!==total?"，当前筛选显示 "+shown+" 家":"")+
+        "；按直线距离由近及远排列。直线半径按真实坐标测算，会跨越相邻区县行政边界，可用「区县」下拉只看指定区县。";
       var pages=Math.max(1,Math.ceil(shown/PAGE_SIZE));
       if(radPage>pages) radPage=pages;
       var start=(radPage-1)*PAGE_SIZE, rows=radShown.slice(start,start+PAGE_SIZE);
@@ -2234,7 +2749,7 @@ html = r"""<!DOCTYPE html>
       radToken++; pickedBranch=null; branchInput.value=""; radiusInput.value="3";
       hideBranchSug(); branchPicked.style.display="none";
       radAll=[]; radShown=[]; radPage=1; radCat=0; setChipState();
-      radLevel.value=""; radKeyword.value="";
+      radLevel.value=""; radKeyword.value=""; radDistrict.innerHTML='<option value="">全部区县</option>';
       radSummary.className="tip"; radSummary.textContent="请选择本行网点并录入半径后查询。";
       radList.innerHTML=""; radStat.style.display="none"; radFilter.style.display="none";
       radPager.style.display="none"; radNote.style.display="none";
@@ -2251,6 +2766,7 @@ html = r"""<!DOCTYPE html>
       });
     });
     radLevel.addEventListener("change",applyRadFilter);
+    radDistrict.addEventListener("change",applyRadFilter);
     radKeyword.addEventListener("input",function(){
       clearTimeout(radKwTimer);
       radKwTimer=setTimeout(applyRadFilter,200);
@@ -2265,6 +2781,7 @@ html = r"""<!DOCTYPE html>
 """
 
 html = html.replace("__REGION_JS__", REGION_JS)
+html = html.replace("__REGION_STATS_JS__", REGION_STATS_JS)
 html = html.replace("__PROV_JS__", PROV_JS)
 html = html.replace("__BRANCH_DATA_JS__", BRANCH_DATA_JS)
 html = html.replace("__NEARBY_MANIFEST_JS__", NEARBY_MANIFEST_JS)
@@ -2285,7 +2802,7 @@ html = html.replace("__LOCAL_SUGGEST_JS__", LOCAL_SUGGEST_JS)
 for _bad in ("__ORG_INTEL_JS__", "__NEARBY_MANIFEST_JS__", "__NEARBY_VER__",
              "__MAP_KEY_EXPR__", "__GEO_PROXY__", "__PROFILE_PROXY__",
              "__SUGGEST_PROXY__", "__TILE_PROXY__", "__LOCAL_SUGGEST_JS__",
-             "String.fromCharCode", "apis.map.qq.com", "restapi.amap.com"):
+             "__REGION_STATS_JS__", "String.fromCharCode", "apis.map.qq.com", "restapi.amap.com"):
     assert _bad not in html, "构建产物残留禁止内容：" + _bad
 # 前端零直连：页面不得出现瓦片服务域名，瓦片一律经 /api/tiles 代理。
 # 注意：资料库证据来源含 ditu.amap.com 的公开 POI 页面链接（仅作阅读引用，不作页面请求），不拦截。
