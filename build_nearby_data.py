@@ -56,6 +56,36 @@ CAT_LABEL = {"1": "机关", "2": "事业单位", "4": "公办学校", "8": "民�
 SCHOOL_TYPE = {"幼儿园": "幼儿园", "学前教育": "幼儿园", "小学": "小学",
                "中学": "中学", "初中": "中学", "高中": "高中", "高校": "高校"}
 
+# —— 事业单位清单按名称复发识别（仅对最终仍落 bit=2 的主体生效）——
+# 事业单位清单中含大量实为学校/医院的名称，但原清单未单独归类，导致事业单位虚高、
+# 学校/医院被漏计。按名称识别后改判：学校→公办学校(4)、医院→医院(16)，使统计更贴近实际。
+RECLASS_SCHOOL_POS = ["学校", "小学", "中学", "幼儿园", "中专", "职校", "技校",
+                      "初中", "高中", "特殊教育", "进修学校"]
+RECLASS_SCHOOL_NEG = ["党校", "行政学校", "社会主义学院", "干部学院", "行政学院",
+                      "培训中心", "教育中心", "讲师团", "电化教育", "老龄委"]
+RECLASS_HOSP_POS = ["医院", "卫生院", "卫生服务中心", "卫生所", "医疗所", "诊所",
+                    "门诊部", "疾病预防控制中心", "妇幼保健院", "疗养院", "防疫站",
+                    "结核病防治所", "职业病防治所", "精神卫生中心"]
+RECLASS_HOSP_NEG = ["医疗保障", "医疗基金", "医疗器械", "合作医疗", "公费医疗",
+                    "卫生报", "卫生健康局", "卫生和计划生育", "医疗保险", "药品检验",
+                    "食品检验", "医学科学院", "预防医学科学院"]
+
+
+def reclass_by_name(name, cur_bit):
+    """仅对事业单位(bit=2)主体按名称复发识别：学校→公办学校、医院→医院；其余不变。"""
+    if cur_bit != 2:
+        return cur_bit
+    n = str(name or "")
+    if any(k in n for k in RECLASS_SCHOOL_NEG):
+        return 2
+    if any(k in n for k in RECLASS_SCHOOL_POS):
+        return 4
+    if any(k in n for k in RECLASS_HOSP_NEG):
+        return 2
+    if any(k in n for k in RECLASS_HOSP_POS):
+        return 16
+    return 2
+
 SOURCES = [
     ("福建浙江温州机关_整合_行政层级_经纬度.xlsx", "机关清单", "机关"),
     ("福建浙江温州事业单位_整合_行政层级_经纬度_20261110.xlsx", "事业单位清单", "事业单位"),
@@ -244,7 +274,71 @@ def load_rows():
                     rec["b"] = scope
         stats[cat] = {"rows": n, "excluded": excluded, "mismatch": mismatch}
         wb.close()
+    # 复发识别：跨表合并后，对仍落事业单位(bit=2)的主体按名称补漏，
+    # 名称明确为学校/医院者改判对应类别，避免事业单位虚高、学校/医院漏计。
+    reclass_n = {"school": 0, "hosp": 0}
+    for rec in merged.values():
+        new_bit = reclass_by_name(rec["n"], rec["c"])
+        if new_bit != rec["c"]:
+            if new_bit == 4:
+                reclass_n["school"] += 1
+                if not rec.get("e"):
+                    rec["e"] = "公办(名称识别)"
+            elif new_bit == 16:
+                reclass_n["hosp"] += 1
+                if not rec.get("e"):
+                    rec["e"] = "医院(名称识别)"
+            rec["c"] = new_bit
+    print("名称复发识别：事业单位→学校 %d 家、→医院 %d 家" % (reclass_n["school"], reclass_n["hosp"]))
     return merged, stats
+
+
+# 四层区域（按「登记城市 + 区划 + 行政层级」互斥归类，四区加总等于去重主体数）：
+#   0 福州等九地市（九个福建地市）—— 登记城市属九地市，行政层级为市属(3)及以上(1/2/3)
+#   1 温州等市级（浙江市级）—— 登记城市为浙江市级（本数据仅含温州市）
+#   2 区县及 —— 行政层级为区县属(4)（登记到区县级）
+#   3 街道/乡镇等 —— 行政层级为街镇属(5)（登记到街道/乡镇级）
+# 中央级(1)/省属(2)机构按其登记城市归入对应地市区域；未标明层级(0)主体按登记城市归位。
+# 机构类别取主类别互斥位（机关1/事业单位2/公办学校4/民办学校8/医院16/宗教组织32）。
+REGION_NAMES = {0: "福州等九地市", 1: "温州等市级", 2: "区县及", 3: "街道/乡镇等"}
+REGION_KEYS = {0: "nineCities", 1: "wenzhouCities", 2: "county", 3: "streetTown"}
+CAT_ORDER = [1, 2, 4, 8, 16, 32]  # 与 CAT_BITS 一致，主类别互斥顺序
+NINE_CITIES = ["福州市", "厦门市", "泉州市", "漳州市", "莆田市",
+               "宁德市", "龙岩市", "三明市", "南平市"]
+
+
+def _region_of(rec):
+    lvl = rec["l"]
+    city = rec.get("city", "") or ""
+    if lvl == 4:
+        return 2
+    if lvl == 5:
+        return 3
+    if lvl in (1, 2, 3):
+        return 0 if city in NINE_CITIES else 1
+    # 未标明层级(0)：按登记城市归位到九地市 / 温州等市级
+    return 0 if city in NINE_CITIES else 1
+
+
+def build_region_stats(merged):
+    """统计：四层区域 × 机构类别数量矩阵（行=四层区域，列=主类别互斥位，加总等于主体总数）。"""
+    matrix = [[0] * len(CAT_ORDER) for _ in REGION_NAMES]
+    for rec in merged.values():
+        reg = _region_of(rec)
+        bit = rec.get("c", 0)
+        for i, k in enumerate(CAT_ORDER):
+            if k == bit:
+                matrix[reg][i] += 1
+    regions = [{"region": REGION_KEYS[reg], "name": REGION_NAMES[reg], "idx": reg}
+               for reg in sorted(REGION_NAMES)]
+    return {
+        "regions": regions,
+        "matrix": matrix,
+        "total": len(merged),
+        "note": "按「登记城市 + 区划 + 行政层级」将主体归入四层区域，并按机构主类别（机关 / 事业单位 / 公办学校 / 民办学校 / 医院 / 宗教组织，互斥、加总等于主体总数）统计数量；"
+                "中央级 / 省属机构按登记城市归入对应地市区域，未标明层级主体按登记城市归位。数据来源为资料库 DATA 文件夹五份含经纬度整合清单"
+                "（按统一社会信用代码去重后 5.15 万余家主体，GCJ-02），仅列示公开登记信息，仅供行内政务合作分类参考。",
+    }
 
 
 def main():
@@ -297,6 +391,7 @@ def main():
                  "优先级 宗教组织>医院>学校>机关>事业单位，学校按办学性质分公办/民办，"
                  "公办学校与公立医院不再重复计入事业单位，各类别互斥、加总等于去重主体数。",
         "cities": cities,
+        "regionStats": build_region_stats(merged),
         "levelLabels": LEVEL_LABEL,
         "catLabels": CAT_LABEL,
         "extraFields": "分片行索引 8=单位负责人（法定代表人，截断 40 字）、9=经营范围/业务范围（截断 120 字）；"
@@ -319,6 +414,14 @@ def main():
                       (8, "民办学校"), (16, "医院"), (32, "宗教组织")]:
         print("  %-6s %6d" % (name, cat_totals.get(str(bit), 0)))
     print("  加总   %6d" % sum(cat_totals.values()))
+    rs = build_region_stats(merged)
+    print("四层区域 × 机构类别统计（行=区域，列=类别，加总应等于主体数）：")
+    for reg in rs["regions"]:
+        row = rs["matrix"][reg["idx"]]
+        parts = " ".join(str(row[i]) for i in range(len(CAT_ORDER)))
+        print("  %-14s %s" % (reg["name"], parts))
+    print("  四区加总 %6d（应等于主体数 %d）" %
+          (sum(sum(r) for r in rs["matrix"]), rs["total"]))
     print("分片文件合计：%.2f MB" % (total_bytes / 1024 / 1024))
     for c in cities:
         print("  c%-2d %-5s %6d 条  bbox=%s" %
