@@ -1,22 +1,20 @@
 # -*- coding: utf-8 -*-
-"""由资料库 DATA 文件夹六份清单生成「网点辐射查询」前端分片数据。
+"""由资料库 DATA 文件夹「机构整合总表」生成「网点辐射查询」前端分片数据。
 
-数据来源（用户资料库 /space/d/Df67QzHHevCHIsl4LBor7C）：
-  1. 福建浙江温州机关_整合_行政层级_经纬度.xlsx              → 机关清单
-  2. 福建浙江温州事业单位_整合_行政层级_经纬度_20261110.xlsx   → 事业单位清单
-  3. 福建温州公办民办非企业学校_整合_经纬度_行政层级_20261110.xlsx → 学校清单（按办学性质拆公办 / 民办）
-  4. 福建浙江温州公立医院_整合_行政层级_经纬度_20261113.xlsx   → 公立医院清单
-  5. 福建浙江温州宗教组织_整合_行政层级_经纬度_20261113.xlsx   → 宗教组织清单
-  6. 福建海峡银行_91.xlsx                                    → 仅作网点总数核对，圆心取 server/data/branches.json
+数据来源（12 来源合并 · 按统一社会信用代码去重）：
+  机构整合总表_行政层级_经纬度_街道_20261208.xlsx（主表 125098 行 × 35 列）
+  - 已跨 11 个来源表去重（剔除明细见总表「重复项剔除明细」页），本脚本按「来源企业类型」直接映射 12 类，
+    不再跨清单合并；保留总表内「企业类型/来源企业类型一致」的既有互斥归类口径。
+  - 圆心仍取 server/data/branches.json（91 家网点）。
 
-口径：
-  - 各清单「经纬度」列均为「经度,纬度」GCJ-02；机关/学校另有独立「经度」「纬度」列，优先取独立列。
+口径（2026-12-12 升级：6 类 → 12 类）：
+  - 「经纬度」列为「经度,纬度」GCJ-02，沿用总表坐标与坐标来源/解析精度。
   - 只提取业务所需最小字段；法定代表人（单位负责人）与经营范围作为补充公开登记字段落前端，
-    用于点击图钉后的「单位主要信息」卡；联系电话、统一社会信用代码等仍不落前端页面。
     经营范围按 120 字截断（前端折叠显示），负责人按 40 字截断；缺失一律留空、前端如实标注未列示。
-  - 跨表重复主体按统一社会信用代码（缺失时按 名称+市+区县）合并；主体只归一个主类别，
-    归类优先级为 宗教组织 > 医院 > 学校 > 机关 > 事业单位（学校按办学性质细分公办/民办）。
-    这样公办学校、公立医院不再重复计入事业单位，统计各类别互斥、加总等于去重主体数。
+  - 12 类互斥：总表「来源企业类型」已是一行一类、跨表同码去重，直接一对一映射类别位，
+    统计加总等于去重主体数；不再做「学校/医院从事业单位剔除」的复发重分类（总表已按名称修正归类）。
+  - 无坐标主体（约 9864 行，多为机关原始源重建未编码）：保留纳入「区域统计」总量，
+    但不写入地市分片（半径查询/地图只测算有坐标主体），manifest 分别标注两者口径。
   - 按地市切片，前端依查询圆外接矩形与市域包围盒相交情况按需加载，避免一次性下载全量数据。
 """
 import json
@@ -45,14 +43,32 @@ CITY_CENTER = {
     "南平市": (26.642, 118.178), "温州市": (27.994, 120.699),
 }
 # 主类别互斥位：一个主体只落一位，统计加总等于去重主体数。
-# 1 机关 / 2 事业单位 / 4 公办学校 / 8 民办学校 / 16 医院 / 32 宗教组织。
-CAT_BIT = {"机关": 1, "事业单位": 2, "公办学校": 4, "民办学校": 8, "医院": 16, "宗教组织": 32}
-# 归类优先级（高者覆盖低者）：命中更具体类别的主体不重复计入宽泛的事业单位。
-CAT_PRIORITY = {32: 6, 16: 5, 8: 4, 4: 4, 1: 3, 2: 1}
+# 前 6 位沿用旧口径（兼容历史链接/书签），后 6 位为 12 类升级新增。
+CAT_BIT = {
+    "党政机关": 1, "事业单位": 2, "公立学校": 4, "民办非企": 8,
+    "公立医院": 16, "宗教组织": 32, "社会团体": 64, "社会组织": 128,
+    "村居委": 256, "经济合作社": 512, "律所": 1024, "基金会": 2048,
+}
+# 前端展示名（类别位→短名/全称）与颜色，写进 manifest 供前端读取，避免多处硬编码。
+CAT_LABEL = {
+    "1": "机关", "2": "事业单位", "4": "公立学校", "8": "民办非企",
+    "16": "公立医院", "32": "宗教组织", "64": "社会团体", "128": "社会组织",
+    "256": "村居委", "512": "经济合作社", "1024": "律所", "2048": "基金会",
+}
+CAT_SHORT = {
+    "1": "机关", "2": "事业", "4": "公办校", "8": "民非",
+    "16": "医院", "32": "宗教", "64": "社团", "128": "社组",
+    "256": "村居委", "512": "合作社", "1024": "律所", "2048": "基金会",
+}
+CAT_COLOR = {
+    "1": "#e05345", "2": "#1a5bb8", "4": "#1f9d57", "8": "#0f9e78",
+    "16": "#c0397a", "32": "#8a5a2b", "64": "#7b5cc4", "128": "#b8860b",
+    "256": "#2e8b8b", "512": "#c96a2b", "1024": "#4a6fb5", "2048": "#9c4a8a",
+    "0": "#8a97aa",
+}
+CAT_ORDER = [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048]
 LEVEL_CODE = {"中央级": 1, "省属": 2, "市属": 3, "区县属": 4, "街镇属": 5}
 LEVEL_LABEL = {"0": "未标明", "1": "中央级", "2": "省属", "3": "市属", "4": "区县属", "5": "街镇属"}
-CAT_LABEL = {"1": "机关", "2": "事业单位", "4": "公办学校", "8": "民办学校",
-             "16": "医院", "32": "宗教组织"}
 SCHOOL_TYPE = {"幼儿园": "幼儿园", "学前教育": "幼儿园", "小学": "小学",
                "中学": "中学", "初中": "中学", "高中": "高中", "高校": "高校"}
 
@@ -196,101 +212,91 @@ def level_code(raw):
     return 0
 
 
+MASTER_FILE = "机构整合总表_行政层级_经纬度_街道_20261208.xlsx"
+
+
 def load_rows():
+    """读取机构整合总表：返回 (all_recs, geo_recs, stats)。
+    all_recs   —— 全部去重主体（含无坐标），用于区域统计总量
+    geo_recs   —— 其中有有效坐标的主体，用于地市分片（半径查询/地图）
+    """
     import openpyxl  # 延迟导入，避免构建页面时依赖 Excel 库
-    merged = {}
+    p = os.path.join(SRC, MASTER_FILE)
+    if not os.path.isfile(p):
+        raise SystemExit("缺少数据源：" + p + "\n请把机构整合总表 xlsx 放到：" + SRC)
+    wb = openpyxl.load_workbook(p, read_only=True, data_only=True)
+    ws = wb["整合总表"]
+    it = ws.iter_rows(values_only=True)
+    hdr = list(next(it))
+    idx = {h: i for i, h in enumerate(hdr) if h}
     stats = {}
-    for fname, sheet, cat in SOURCES:
-        p = os.path.join(SRC, fname)
-        if not os.path.isfile(p):
-            raise SystemExit("缺少数据源：" + p + "\n请先把资料库 DATA 文件夹四份 xlsx 放到：" + SRC)
-        wb = openpyxl.load_workbook(p, read_only=True, data_only=True)
-        ws = wb[sheet]
-        it = ws.iter_rows(values_only=True)
-        hdr = list(next(it))
-        idx = {h: i for i, h in enumerate(hdr) if h}
-        n = excluded = mismatch = 0
-        for row in it:
-            if not row or len(row) < 2:
-                continue
-            name = norm_text(row[1], 80)
-            if not name:
-                continue
-            n += 1
-            coord = parse_coord(row, idx)
-            if not coord:
-                # 无坐标、伪坐标或地理编码跨省误匹配（超出福建+温州范围）均不参与测算
-                excluded += 1
-                continue
+    all_recs = {}
+    n = no_coord = mismatch = unknown_cat = 0
+    for row in it:
+        if not row or len(row) < 2:
+            continue
+        name = norm_text(row[1], 80)
+        if not name:
+            continue
+        n += 1
+        st = norm_text(row[idx["来源企业类型"]] if "来源企业类型" in idx else "")
+        bit = CAT_BIT.get(st)
+        if bit is None:
+            unknown_cat += 1
+            continue
+        credit = norm_text(row[idx["统一社会信用代码"]]) if "统一社会信用代码" in idx else ""
+        city_raw = norm_text(row[idx["市"]]) if "市" in idx else ""
+        district = norm_text(row[idx["区县"]] if "区县" in idx else "", 20)
+        addr = norm_text(row[idx["地址（注册地址）"]] if "地址（注册地址）" in idx else "", 60)
+        lvl = level_code(row[idx["行政层级"]] if "行政层级" in idx else "")
+        head = norm_text(row[idx["法定代表人"]] if "法定代表人" in idx else "", 40)
+        scope = norm_text(row[idx["经营范围"]] if "经营范围" in idx else "", 120)
+        street = norm_text(row[idx["街道/乡镇具体名称"]] if "街道/乡镇具体名称" in idx else "", 30)
+        coord = parse_coord(row, idx)
+        lat = lng = None
+        city = norm_city(city_raw, 0, 0)  # 无坐标时按名称兜底
+        key = credit if len(credit) >= 15 else (name + "|" + city + "|" + district)
+        if coord:
             lat, lng = coord
-            credit = norm_text(row[idx.get("统一社会信用代码", 3)]) if "统一社会信用代码" in idx else ""
-            city = norm_city(row[idx["市"]] if "市" in idx else "", lat, lng)
+            city = norm_city(city_raw, lat, lng)
             if not matches_city(lat, lng, city):
                 mismatch += 1
-                continue
-            district = norm_text(row[idx["区县"]] if "区县" in idx else "", 20)
-            key = credit if len(credit) >= 15 else (name + "|" + city + "|" + district)
-            addr = norm_text(row[idx["地址（注册地址）"]] if "地址（注册地址）" in idx else "", 60)
-            lvl = level_code(row[idx["行政层级"]] if "行政层级" in idx else "")
-            # 补充公开登记字段：单位负责人（法定代表人）与经营范围；缺失一律留空，前端如实标注未列示。
-            head = norm_text(row[idx["法定代表人"]] if "法定代表人" in idx else "", 40)
-            scope = norm_text(row[idx["经营范围"]] if "经营范围" in idx else "", 120)
-            extra = ""
-            # 归类位：学校按办学性质拆公办(4)/民办(8)，其余按主类别互斥落一位。
-            if cat == "学校":
-                own = norm_text(row[idx["办学性质"]]) if "办学性质" in idx else ""
-                bit = CAT_BIT["民办学校"] if own == "民办" else CAT_BIT["公办学校"]
-                st = SCHOOL_TYPE.get(norm_text(row[idx["学校类型"]]) if "学校类型" in idx else "", "")
-                extra = ("公办" if own == "公办" else "民办" if own == "民办" else "") + ("-" + st if st else "")
-            elif cat == "医院":
-                bit = CAT_BIT["医院"]
-                extra = "公立医院"
-            elif cat == "宗教组织":
-                bit = CAT_BIT["宗教组织"]
-                extra = "宗教活动场所"
-            else:
-                bit = CAT_BIT[cat]
-            rec = merged.get(key)
-            if rec is None:
-                merged[key] = {
-                    "n": name, "c": bit, "l": lvl, "d": district,
-                    "a": addr, "y": lat, "x": lng, "e": extra, "city": city,
-                    "h": head, "b": scope,
-                }
-            else:
-                # 互斥归类：优先级更高者覆盖（如学校/医院覆盖事业单位），杜绝重复计数。
-                if CAT_PRIORITY.get(bit, 0) > CAT_PRIORITY.get(rec["c"], 0):
-                    rec["c"] = bit
-                if len(addr) > len(rec["a"]):
-                    rec["a"] = addr
-                if lvl and (not rec["l"] or lvl < rec["l"]):
-                    rec["l"] = lvl
-                if extra and not rec["e"]:
-                    rec["e"] = extra
-                # 补充字段：取非空且更长者，避免跨表合并时丢失负责人/经营范围。
-                if head and len(head) > len(rec.get("h", "")):
-                    rec["h"] = head
-                if scope and len(scope) > len(rec.get("b", "")):
-                    rec["b"] = scope
-        stats[cat] = {"rows": n, "excluded": excluded, "mismatch": mismatch}
-        wb.close()
-    # 复发识别：跨表合并后，对仍落事业单位(bit=2)的主体按名称补漏，
-    # 名称明确为学校/医院者改判对应类别，避免事业单位虚高、学校/医院漏计。
-    reclass_n = {"school": 0, "hosp": 0}
-    for rec in merged.values():
-        new_bit = reclass_by_name(rec["n"], rec["c"])
-        if new_bit != rec["c"]:
-            if new_bit == 4:
-                reclass_n["school"] += 1
-                if not rec.get("e"):
-                    rec["e"] = "公办(名称识别)"
-            elif new_bit == 16:
-                reclass_n["hosp"] += 1
-                if not rec.get("e"):
-                    rec["e"] = "医院(名称识别)"
-            rec["c"] = new_bit
-    print("名称复发识别：事业单位→学校 %d 家、→医院 %d 家" % (reclass_n["school"], reclass_n["hosp"]))
-    return merged, stats
+                lat = lng = None  # 跨区误匹配：降级为无坐标，仍纳入统计
+        if lat is None:
+            no_coord += 1
+        extra = st  # 类别短注：直接记来源类型，前端可展示
+        rec = all_recs.get(key)
+        if rec is None:
+            all_recs[key] = {
+                "n": name, "c": bit, "l": lvl, "d": district,
+                "a": addr, "y": lat, "x": lng, "e": extra, "city": city,
+                "h": head, "b": scope, "s": street,
+            }
+        else:
+            # 总表已跨表去重，此处仅兜底：同类合并取更长字段；类别不同按位取更具体（数值大）者。
+            if bit > rec["c"]:
+                rec["c"] = bit
+            if len(addr) > len(rec["a"]):
+                rec["a"] = addr
+            if lvl and (not rec["l"] or lvl < rec["l"]):
+                rec["l"] = lvl
+            if rec["y"] is None and lat is not None:
+                rec["y"], rec["x"], rec["city"] = lat, lng, city
+            if head and len(head) > len(rec.get("h", "")):
+                rec["h"] = head
+            if scope and len(scope) > len(rec.get("b", "")):
+                rec["b"] = scope
+            if street and not rec.get("s"):
+                rec["s"] = street
+        stt = stats.setdefault(st, {"rows": 0, "noCoord": 0})
+        stt["rows"] += 1
+        if lat is None:
+            stt["noCoord"] += 1
+    wb.close()
+    geo_recs = {k: v for k, v in all_recs.items() if v["y"] is not None}
+    print("总表读取：%d 行，去重后 %d 主体；无坐标 %d（纳入统计不入分片），跨区误匹配 %d，未知类别 %d" %
+          (n, len(all_recs), no_coord, mismatch, unknown_cat))
+    return all_recs, geo_recs, stats
 
 
 # 四层区域（按「登记城市 + 区划 + 行政层级」互斥归类，四区加总等于去重主体数）：
@@ -302,7 +308,7 @@ def load_rows():
 # 机构类别取主类别互斥位（机关1/事业单位2/公办学校4/民办学校8/医院16/宗教组织32）。
 REGION_NAMES = {0: "福州等九地市", 1: "温州等市级", 2: "区县及", 3: "街道/乡镇等"}
 REGION_KEYS = {0: "nineCities", 1: "wenzhouCities", 2: "county", 3: "streetTown"}
-CAT_ORDER = [1, 2, 4, 8, 16, 32]  # 与 CAT_BITS 一致，主类别互斥顺序
+# CAT_ORDER 已在类别常量区定义为 12 类互斥顺序
 NINE_CITIES = ["福州市", "厦门市", "泉州市", "漳州市", "莆田市",
                "宁德市", "龙岩市", "三明市", "南平市"]
 
@@ -335,19 +341,21 @@ def build_region_stats(merged):
         "regions": regions,
         "matrix": matrix,
         "total": len(merged),
-        "note": "按「登记城市 + 区划 + 行政层级」将主体归入四层区域，并按机构主类别（机关 / 事业单位 / 公办学校 / 民办学校 / 医院 / 宗教组织，互斥、加总等于主体总数）统计数量；"
-                "中央级 / 省属机构按登记城市归入对应地市区域，未标明层级主体按登记城市归位。数据来源为资料库 DATA 文件夹五份含经纬度整合清单"
-                "（按统一社会信用代码去重后 5.15 万余家主体，GCJ-02），仅列示公开登记信息，仅供行内政务合作分类参考。",
+        "note": "按「登记城市 + 区划 + 行政层级」将主体归入四层区域，并按机构主类别（机关 / 事业单位 / 公立学校 / 民办非企 / 公立医院 / 宗教组织 / 社会团体 / 社会组织 / 村居委 / 经济合作社 / 律所 / 基金会，12 类互斥、加总等于主体总数）统计数量；"
+                "中央级 / 省属机构按登记城市归入对应地市区域，未标明层级主体按登记城市归位。数据来源为资料库 DATA 文件夹「机构整合总表」"
+                "（12 来源按统一社会信用代码去重，GCJ-02），含无坐标主体，仅列示公开登记信息，仅供行内政务合作分类参考。",
     }
 
 
 def main():
-    merged, stats = load_rows()
+    all_recs, geo_recs, stats = load_rows()
     buckets = {c: [] for c in CITY_ORDER}
-    for rec in merged.values():
+    for rec in geo_recs.values():  # 仅有效坐标主体入分片
+        if rec["city"] not in buckets:
+            continue
         buckets[rec["city"]].append([
             rec["n"], rec["c"], rec["l"], rec["d"], rec["a"], rec["y"], rec["x"], rec["e"],
-            rec.get("h", ""), rec.get("b", "")
+            rec.get("h", ""), rec.get("b", ""), rec.get("s", "")
         ])
 
     os.makedirs(OUT, exist_ok=True)
@@ -372,30 +380,34 @@ def main():
         })
 
     cat_totals = {}
-    for rec in merged.values():
+    for rec in all_recs.values():  # 统计口径用全量（含无坐标）
         cat_totals[str(rec["c"])] = cat_totals.get(str(rec["c"]), 0) + 1
 
     manifest = {
         "generated": datetime.date.today().isoformat(),
-        "source": "资料库 DATA 文件夹：机关 / 事业单位 / 学校 / 公立医院 / 宗教组织五份含经纬度清单（启信宝公开登记信息整合）",
+        "source": "资料库 DATA 文件夹「机构整合总表」（12 来源按统一社会信用代码去重，GCJ-02）",
         "coordSystem": "GCJ-02",
-        "total": len(merged),
+        "total": len(all_recs),
+        "geoTotal": len(geo_recs),
+        "noCoordTotal": len(all_recs) - len(geo_recs),
         "sourceStats": stats,
         "catTotals": cat_totals,
         "scope": {"lat": [LAT_MIN, LAT_MAX], "lng": [LNG_MIN, LNG_MAX],
                   "cityMatchMaxKm": MATCH_MAX_KM,
                   "note": "仅保留福建全省与浙江温州行政区范围内的坐标，并以项目自有 95 个区县中心"
-                          "校验坐标与登记市一致性（阈值 %g km）；无坐标、伪坐标及跨区误匹配记录"
-                          "不参与测算，不臆造坐标。" % MATCH_MAX_KM},
-        "dedup": "跨表重复主体按统一社会信用代码合并（缺失时按 名称+市+区县）；主体只归一个主类别，"
-                 "优先级 宗教组织>医院>学校>机关>事业单位，学校按办学性质分公办/民办，"
-                 "公办学校与公立医院不再重复计入事业单位，各类别互斥、加总等于去重主体数。",
+                          "校验坐标与登记市一致性（阈值 %g km）；跨区误匹配记录降级为无坐标、"
+                          "不参与半径测算，不臆造坐标。" % MATCH_MAX_KM},
+        "dedup": "机构整合总表已跨 11 个来源按统一社会信用代码去重；12 类主体互斥、加总等于去重主体数。"
+                 "本脚本按「来源企业类型」一对一映射 12 类（党政机关→机关、公立学校、民办非企、公立医院等）。",
         "cities": cities,
-        "regionStats": build_region_stats(merged),
+        "regionStats": build_region_stats(all_recs),
         "levelLabels": LEVEL_LABEL,
         "catLabels": CAT_LABEL,
-        "extraFields": "分片行索引 8=单位负责人（法定代表人，截断 40 字）、9=经营范围/业务范围（截断 120 字）；"
-                       "均为公开登记信息，缺失留空，前端如实标注未列示，仅供行内政务合作走访参考。",
+        "catShort": CAT_SHORT,
+        "catColors": CAT_COLOR,
+        "catOrder": CAT_ORDER,
+        "extraFields": "分片行索引 8=单位负责人（法定代表人，截断 40 字）、9=经营范围/业务范围（截断 120 字）、"
+                       "10=街道/乡镇具体名称（源表登记，无法解析留空）；均为公开登记信息，缺失留空，前端如实标注未列示，仅供行内政务合作走访参考。",
         "disclaimer": "仅列示公开登记的机构名称、类别、行政层级、区划、注册地址、经纬度，"
                       "以及单位负责人（法定代表人）与经营范围；负责人为公开登记信息，不代表现任实际负责人，"
                       "以官方任免文件为准；地址以登记地址为准，坐标部分来自公开地图地理编码（含少量粗粒度定位），"
@@ -404,18 +416,17 @@ def main():
     with open(os.path.join(OUT, "manifest.json"), "w", encoding="utf-8", newline="\n") as f:
         json.dump(manifest, f, ensure_ascii=False, separators=(",", ":"))
 
-    print("数据源统计：")
-    for cat, s in stats.items():
-        print("  %-6s 行=%6d 剔除(无坐标/越界)=%4d 跨区误匹配=%4d" %
-              (cat, s["rows"], s["excluded"], s["mismatch"]))
-    print("去重合并后主体数：%d" % len(merged))
-    print("互斥分类统计（加总应等于主体数）：")
-    for bit, name in [(1, "机关"), (2, "事业单位"), (4, "公办学校"),
-                      (8, "民办学校"), (16, "医院"), (32, "宗教组织")]:
-        print("  %-6s %6d" % (name, cat_totals.get(str(bit), 0)))
-    print("  加总   %6d" % sum(cat_totals.values()))
-    rs = build_region_stats(merged)
-    print("四层区域 × 机构类别统计（行=区域，列=类别，加总应等于主体数）：")
+    print("数据源统计（来源企业类型）：")
+    for cat, s in sorted(stats.items(), key=lambda x: -x[1]["rows"]):
+        print("  %-8s 行=%6d 无坐标=%5d" % (cat, s["rows"], s["noCoord"]))
+    print("去重主体数：%d（有坐标 %d 入分片 / 无坐标 %d 仅入统计）" %
+          (len(all_recs), len(geo_recs), len(all_recs) - len(geo_recs)))
+    print("互斥分类统计（12 类加总应等于主体数）：")
+    for bit in CAT_ORDER:
+        print("  %-8s %6d" % (CAT_LABEL[str(bit)], cat_totals.get(str(bit), 0)))
+    print("  加总     %6d" % sum(cat_totals.values()))
+    rs = build_region_stats(all_recs)
+    print("四层区域 × 机构类别统计（行=区域，列=12 类，加总应等于主体数）：")
     for reg in rs["regions"]:
         row = rs["matrix"][reg["idx"]]
         parts = " ".join(str(row[i]) for i in range(len(CAT_ORDER)))
