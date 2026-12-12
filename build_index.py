@@ -113,7 +113,7 @@ NEARBY_MANIFEST_JSON = os.path.join(BASE, "nearby_data", "manifest.json")
 with open(NEARBY_MANIFEST_JSON, "r", encoding="utf-8") as _f:
     NEARBY_MANIFEST = json.load(_f)
 NEARBY_MANIFEST_JS = json.dumps(NEARBY_MANIFEST, ensure_ascii=False, separators=(",", ":"))
-NEARBY_VER = "20261125r"   # 数据重建后递增（r：事业单位清单按名称复发识别，实为学校/医院者改判类别；t：新增四层区域×机构类别统计），用于分片 URL 绕缓存
+NEARBY_VER = "20261212a"   # 数据重建后递增（2026-12-12：机构整合总表替换五份清单，6 类→12 类，分片新增街道列），用于分片 URL 绕缓存
 
 # 机构名称本地联想词库（2026-11-08）：公开级画像库 8 家 + 核验资料库 4 家的规范名与别名，
 # 构建时内联。后端联想限流/不可达时前端仍即时给出候选（零网络请求），且只给已核验主体、不伪造。
@@ -220,7 +220,7 @@ PROVINCE_OF_CITY = {
 REGION_JS = json.dumps(REGION_DATA, ensure_ascii=False, separators=(",", ":"))
 
 # 「按地区机构统计查询」数据索引：由 build_region_stats.py 生成细粒度三级区域
-# （地市 / 区县·区 / 街道·镇·乡）× 机关·事业单位·公办学校·民办学校·医院·宗教组织 类别矩阵，
+# （地市 / 区县·区 / 街道·镇·乡）× 机关·事业单位·公立学校·民办非企·公立医院·宗教组织·社会团体·社会组织·村居委·经济合作社·律所·基金会 类别矩阵，
 # 共 1360 个区域（10 地市 + 99 区县·区 + 1251 街道·镇·乡），加总等于去重主体总数 51546，
 # 内容为 window.REGION_STATS={...}; 形式，构建时原样内联进页面。
 REGION_STATS_JS = io.open(os.path.join(BASE, "nearby_data", "region_stats.js"),
@@ -685,7 +685,7 @@ html = r"""<!DOCTYPE html>
       <!-- 区域机构统计查询（新增：录入地区，查询该区域机关/事业/学校等机构数量，置于机构名称查询下方） -->
       <section class="card" id="regionQueryCard">
         <div class="card__h"><span class="bar"></span><h2>区域机构统计查询</h2>
-          <span class="card__sub">按地市 / 区县·区 / 街道·镇·乡录入地区，统计该区域机关、事业单位、学校（公办 / 民办）、医院、宗教组织数量。</span>
+          <span class="card__sub">按地市 / 区县·区 / 街道·镇·乡录入地区，统计该区域机关、事业单位、公立学校、民办非企、公立医院、宗教组织、社会团体、社会组织、村居委、经济合作社、律所、基金会十二类机构数量。</span>
         </div>
 
         <label class="fld" for="regionQueryInput">地区名称 <span class="opt">（支持地市、区县/区、街道/镇/乡，可多选录入；如：福州市、罗源县、思明区、温泉街道、岳峰镇、日溪乡）</span></label>
@@ -741,7 +741,7 @@ html = r"""<!DOCTYPE html>
 
         <label class="fld" for="radiusKm" style="margin-top:14px">查询半径 <span class="opt">（以所选网点经纬度为圆心，0.1—50 公里）</span></label>
         <div class="rad-row">
-          <div class="rad-main"><div class="tip">按经纬度直线距离测算，覆盖机关、事业单位、公办 / 民办学校、医院、宗教组织六类主体。</div></div>
+          <div class="rad-main"><div class="tip">按经纬度直线距离测算，覆盖机关、事业单位、公立学校、民办非企、公立医院、宗教组织、社会团体、社会组织、村居委、经济合作社、律所、基金会十二类主体。</div></div>
           <div class="rad-side rad-unit"><input id="radiusKm" class="inp" type="number" min="0.1" max="50" step="0.1" value="3" inputmode="decimal"></div>
         </div>
 
@@ -763,12 +763,7 @@ html = r"""<!DOCTYPE html>
         <div class="rad-stat" id="radStat" style="display:none"></div>
         <div class="rad-filter" id="radFilter" style="display:none">
           <button class="rad-chip on" data-cat="0">全部</button>
-          <button class="rad-chip" data-cat="1">机关</button>
-          <button class="rad-chip" data-cat="2">事业单位</button>
-          <button class="rad-chip" data-cat="4">公办学校</button>
-          <button class="rad-chip" data-cat="8">民办学校</button>
-          <button class="rad-chip" data-cat="16">医院</button>
-          <button class="rad-chip" data-cat="32">宗教组织</button>
+          <!-- 12 类类别筛选按钮由 JS 依 manifest.catOrder 动态插入（见 initCatChips） -->
           <select class="rad-mini" id="radLevel">
             <option value="">全部层级</option>
             <option value="1">中央级</option>
@@ -805,13 +800,8 @@ html = r"""<!DOCTYPE html>
               <button type="button" id="radMapLayer" title="街道底图开关">▦</button>
             </div>
           </div>
-          <div class="rad-legend">
-            <span><i style="background:#e05345"></i>机关</span>
-            <span><i style="background:#1a5bb8"></i>事业单位</span>
-            <span><i style="background:#1f9d57"></i>公办学校</span>
-            <span><i style="background:#0f9e78"></i>民办学校</span>
-            <span><i style="background:#c0397a"></i>医院</span>
-            <span><i style="background:#8a5a2b"></i>宗教组织</span>
+          <div class="rad-legend" id="radLegend">
+            <!-- 12 类图例由 JS 依 manifest.catOrder 动态插入（见 initCatChips） -->
             <span><i style="background:#0f3f86"></i>本行网点（圆心）</span>
           </div>
           <div class="rad-pin-info" id="radPinInfo">点击地图上的彩色图钉查看单位详情；同址或近距离机构以数字聚合显示。</div>
@@ -829,10 +819,10 @@ html = r"""<!DOCTYPE html>
       <section class="card">
         <div class="card__h"><span class="bar"></span><h2>使用说明</h2></div>
         <ul class="notes">
-          <li>【网点半径内机构】切换顶部第二个模式，模糊录入本行网点名称并点选具体网点，再录入公里半径，点击「查询半径内机构」后即转为地图界面，可一键切回「清单」视图；数据来源为资料库 DATA 文件夹五份含经纬度整合清单（机关、事业单位、学校、公立医院、宗教组织，按统一社会信用代码去重后 5.15 万余家主体，GCJ-02），按地市分片按需加载，页面不携带任何地图 Key 或商业数据凭据。</li>
-          <li>地图叠加街道底图：深蓝大图钉标示本行网点（圆心）与半径圈，彩色小图钉按类别区分：机关红、事业单位蓝、公办学校绿、民办学校青绿、医院品红、宗教组织棕；每个主体只归一个主类别，公办学校与公立医院不再重复计入事业单位，统计各类别加总等于主体总数；同址或近距离机构合并为带数字的聚合点；点击彩色小图钉即弹出「单位主要信息」卡，列示单位名称、机构类别、行政层级、所属区划、直线距离、单位负责人（事业/学校/医院/宗教多为公开登记的法定代表人；部分机关为官网现任负责人，带核验时点与来源链接、可点开核对；缺失标注未列示）、登记地址、业务范围（可展开）、备注与坐标，点关闭按钮、卡片外区域或按 Esc 收起；点数字聚合点先列该位置多家单位，再点其中一家看主要信息。支持放大、缩小、复位、全屏、拖拽平移与街道底图开关。街道底图瓦片经同源 /api/tiles 代理取得（静态版经已授权主站跨域代理），页面不直连任何地图域名、不携带地图 Key；底图不可用时自动退回本地绘制的零依赖点位分布图并如实标注。瓦片按 Web Mercator 切片，与等距投影点位在半径范围内局部近似对齐，仅供位置参考。</li>
+          <li>【网点半径内机构】切换顶部第二个模式，模糊录入本行网点名称并点选具体网点，再录入公里半径，点击「查询半径内机构」后即转为地图界面，可一键切回「清单」视图；数据来源为资料库 DATA 文件夹「机构整合总表」（12 来源按统一社会信用代码去重后约 11.75 万家主体，GCJ-02），按地市分片按需加载，页面不携带任何地图 Key 或商业数据凭据。</li>
+          <li>地图叠加街道底图：深蓝大图钉标示本行网点（圆心）与半径圈，彩色小图钉按 12 类区分（机关红、事业单位蓝、公立学校绿、民办非企青绿、公立医院品红、宗教组织棕、社会团体紫、社会组织金、村居委青、经济合作社橙、律所蓝灰、基金会玫红）；每个主体只归一个主类别，统计各类别加总等于主体总数；同址或近距离机构合并为带数字的聚合点；点击彩色小图钉即弹出「单位主要信息」卡，列示单位名称、机构类别、行政层级、所属区划、直线距离、单位负责人（事业/学校/医院/宗教多为公开登记的法定代表人；部分机关为官网现任负责人，带核验时点与来源链接、可点开核对；缺失标注未列示）、登记地址、业务范围（可展开）、备注与坐标，点关闭按钮、卡片外区域或按 Esc 收起；点数字聚合点先列该位置多家单位，再点其中一家看主要信息。支持放大、缩小、复位、全屏、拖拽平移与街道底图开关。街道底图瓦片经同源 /api/tiles 代理取得（静态版经已授权主站跨域代理），页面不直连任何地图域名、不携带地图 Key；底图不可用时自动退回本地绘制的零依赖点位分布图并如实标注。瓦片按 Web Mercator 切片，与等距投影点位在半径范围内局部近似对齐，仅供位置参考。</li>
           <li>半径查询结果为经纬度直线距离估算，可按机构类别、行政层级与名称关键词筛选并分页，地图与清单同步筛选；仅列示公开登记的机构名称、类别、层级、区划、登记地址，以及单位负责人（法定代表人）与业务范围（部分截断）。负责人分两种口径：事业/学校/医院/宗教为公开登记的法定代表人，不代表现任实际负责人；部分机关为全网检索并交叉核验的官网现任负责人（标注核验时点、附来源链接，快照信息可能随换届变化，以官方任免文件为准）。业务范围按登记口径折叠展示。部分主体坐标为登记机关或区县中心级定位，同址机构距离相同，现场应用请以登记地址复核。</li>
-          <li>适用对象：福建省内及浙江温州地区的党政机关、事业单位、学校（公办 / 民办）、公立医院与宗教组织。</li>
+          <li>适用对象：福建省内及浙江温州地区的党政机关、事业单位、公立学校、民办非企、公立医院、宗教组织、社会团体、社会组织、村居委、经济合作社、律所与基金会十二类主体。部分主体（以机关、社会组织为主）源表未收录经纬度，已纳入区域统计但不在半径地图中测算。</li>
           <li>距离为基于经纬度的直线距离估算（Haversine 公式），实际步行或驾车距离可能略有差异。</li>
           <li>网点坐标依据福建海峡银行官网网点目录（2026-08-21 版，共 91 家）结合合规公开地图（GCJ-02）位置实测匹配留存。</li>
           <li>本工具仅用于政务合作位置参考，录入信息仅保存在本设备本地。</li>
@@ -1887,7 +1877,7 @@ html = r"""<!DOCTYPE html>
     });
 
     // ===== 网点半径内机构查询（2026-11-12）=====
-    // 数据源：资料库 DATA 文件夹五份含经纬度清单，由 build_nearby_data.py 互斥归类去重后按地市分片。
+    // 数据源：资料库 DATA 文件夹「机构整合总表」（12 来源去重），由 build_nearby_data.py 按 12 类互斥归类后按地市分片。
     // 前端按查询圆外接矩形与市域包围盒相交情况按需加载分片，本地完成测距与筛选，
     // 不调用任何后端接口、不携带任何 Key 或凭据，静态托管与同源部署行为一致。
     var MANIFEST = window.NEARBY_MANIFEST || {cities:[],total:0,catLabels:{},levelLabels:{}};
@@ -1901,11 +1891,36 @@ html = r"""<!DOCTYPE html>
         radLevel=$("radLevel"), radKeyword=$("radKeyword"), radDistrict=$("radDistrict");
 
     // 地图视图：经纬度等距投影自绘，不依赖任何地图 SDK / 瓦片 / Key
-    // 主类别互斥位：1 机关 / 2 事业单位 / 4 公办学校 / 8 民办学校 / 16 医院 / 32 宗教组织；0 复合兜底。
-    var CAT_COLORS={1:"#e05345",2:"#1a5bb8",4:"#1f9d57",8:"#0f9e78",16:"#c0397a",32:"#8a5a2b",0:"#d98a12"};
-    var CAT_NAMES={1:"机关",2:"事业单位",4:"公办学校",8:"民办学校",16:"医院",32:"宗教组织"};
-    var CAT_SHORT={1:"机关",2:"事业",4:"公办",8:"民办",16:"医院",32:"宗教"};
-    var CAT_BITS=[1,2,4,8,16,32];
+    // 12 类互斥位：前 6 位沿用旧口径，后 6 位为总表升级新增；0 复合兜底。
+    // 名称/短名/颜色/顺序一律从 manifest 读取（构建时注入），此处仅留 6 类兜底防止旧缓存缺字段。
+    var _fbNames={1:"机关",2:"事业单位",4:"公立学校",8:"民办非企",16:"公立医院",32:"宗教组织"};
+    var _fbShort={1:"机关",2:"事业",4:"公办校",8:"民非",16:"医院",32:"宗教"};
+    var _fbColors={1:"#e05345",2:"#1a5bb8",4:"#1f9d57",8:"#0f9e78",16:"#c0397a",32:"#8a5a2b",0:"#8a97aa"};
+    var CAT_NAMES=Object.assign({},_fbNames,MANIFEST.catLabels||{});
+    var CAT_SHORT=Object.assign({},_fbShort,MANIFEST.catShort||{});
+    var CAT_COLORS=Object.assign({},_fbColors,MANIFEST.catColors||{});
+    var CAT_BITS=(MANIFEST.catOrder&&MANIFEST.catOrder.length?MANIFEST.catOrder:[1,2,4,8,16,32]).slice();
+
+    // 依 12 类动态生成半径筛选 chip 与地图图例（插在「全部」之后 / 圆心图例之前）。
+    (function initCatChips(){
+      var allBtn=radFilter.querySelector('.rad-chip[data-cat="0"]');
+      CAT_BITS.forEach(function(k){
+        var b=document.createElement("button");
+        b.className="rad-chip"; b.setAttribute("data-cat",String(k));
+        b.textContent=CAT_NAMES[k]||CAT_SHORT[k]||String(k);
+        if(allBtn && allBtn.nextSibling) radFilter.insertBefore(b,allBtn.nextSibling);
+        else radFilter.appendChild(b);
+      });
+      var legend=$("radLegend");
+      if(legend){
+        var circle=legend.querySelector('span:last-child');
+        CAT_BITS.forEach(function(k){
+          var s=document.createElement("span");
+          s.innerHTML='<i style="background:'+(CAT_COLORS[k]||"#8a97aa")+'"></i>'+esc(CAT_NAMES[k]||String(k));
+          if(circle) legend.insertBefore(s,circle); else legend.appendChild(s);
+        });
+      }
+    })();
 
     // ===== 区域机构统计查询（按地区录入，统计机关/事业/学校/医院/宗教等数量，置于机构名称查询下方）=====
     var REGION_STATS = window.REGION_STATS || {regions:[],cats:[]};
@@ -1913,7 +1928,7 @@ html = r"""<!DOCTYPE html>
         regionQueryReset=$("regionQueryReset"), regionQueryHint=$("regionQueryHint"),
         regionQueryResults=$("regionQueryResults"), regionQueryResultTitle=$("regionQueryResultTitle"),
         regionQueryTable=$("regionQueryTable"), regionQueryResultNote=$("regionQueryResultNote");
-    var CAT_ORDER=[1,2,4,8,16,32];
+    var CAT_ORDER=CAT_BITS.slice();
     var regionQuerySelected=[]; // 已解析的已选地区 [{level,name,key,matrix}]
 
     function regionMatchesReg(regions,name){
@@ -1959,7 +1974,7 @@ html = r"""<!DOCTYPE html>
         var r=regionMatchesReg(regs,texts[i]);
         if(!r) continue;
         if(r.level==="province" && r.srcs && r.srcs.length){
-          // 录入「福建」→ 展开为其所辖九个地市，逐个列出各地市六类统计，合计行即全省汇总
+          // 录入「福建」→ 展开为其所辖九个地市，逐个列出各地市 12 类统计，合计行即全省汇总
           r.srcs.forEach(function(s){
             var city=null;
             for(var k=0;k<regs.length;k++){ if(regs[k].level==="city" && regs[k].ci===s[0]){ city=regs[k]; break; } }
@@ -1986,7 +2001,7 @@ html = r"""<!DOCTYPE html>
       var html='<table class="region-table"><thead><tr><th class="cat">地区</th>';
       CAT_ORDER.forEach(function(k){ html+='<th class="ctl clickable" data-cat="'+k+'" title="'+(CAT_NAMES[k]||"")+'">'+(CAT_SHORT[k]||"")+'</th>'; });
       html+='<th class="ctl total">合计</th></tr></thead><tbody>';
-      var sum=[0,0,0,0,0,0];
+      var sum=CAT_ORDER.map(function(){return 0;}); // 12 类（随 CAT_ORDER 长度自适应，避免 6→12 升级后合计 NaN）
       var grand=0; // 各明细行全类别加总的累加值，用于合计行「总计」
       regs.forEach(function(r,ri){
         if(!r.matrix) return;
@@ -2036,7 +2051,7 @@ html = r"""<!DOCTYPE html>
             var row=arr[i];
             if(Number(row[1])!==Number(catBit)) continue;
             if(dname && String(row[3]||"").trim()!==dname) continue;
-            var nm=String(row[0]||"").trim(); if(!nm||seen[nm]) return;
+            var nm=String(row[0]||"").trim(); if(!nm||seen[nm]) continue;
             seen[nm]=1;
             out.push({n:nm, d:String(row[3]||""), a:String(row[4]||"")});
           }
@@ -2149,9 +2164,9 @@ html = r"""<!DOCTYPE html>
       $("radResultCard").style.display=isRad?"":"none";
       var sub=document.querySelector(".top__sub");
       if(sub) sub.textContent=isReg
-        ? "录入省 / 地市 / 区县·区 / 街道·镇·乡，统计该区域机关、事业单位、公办与民办学校、医院、宗教组织数量，可点击查看具体单位明细。"
+        ? "录入省 / 地市 / 区县·区 / 街道·镇·乡，统计该区域机关、事业单位、公立学校、民办非企、公立医院、宗教组织、社会团体、社会组织、村居委、经济合作社、律所、基金会十二类数量，可点击查看具体单位明细。"
         : isRad
-        ? "选择本行网点并录入公里半径，查询范围内机关、事业单位、学校、医院与宗教组织。福建全省及浙江温州适用。"
+        ? "选择本行网点并录入公里半径，查询范围内机关、事业单位、公立学校、民办非企、公立医院、宗教组织等十二类机构。福建全省及浙江温州适用。"
         : "输入机构名称（模糊即可），自动匹配距离最近的福建海峡银行网点。福建全省及浙江温州适用。";
     }
     var radView="map", radViewMap=$("radViewMap"), radViewList=$("radViewList"),
@@ -2383,12 +2398,11 @@ html = r"""<!DOCTYPE html>
       radPageInfo.textContent="第 "+radPage+" / "+pages+" 页";
       radPrev.disabled=radPage<=1; radNext.disabled=radPage>=pages;
       radNote.style.display="block";
-      radNote.innerHTML="数据来源：资料库 DATA 文件夹「机关 / 事业单位 / 学校 / 公立医院 / 宗教组织」五份含经纬度整合清单（"+
-        esc(MANIFEST.generated||"")+" 生成，按统一社会信用代码去重后 "+(MANIFEST.total||0)+" 家主体，"+
-        esc(MANIFEST.coordSystem||"GCJ-02")+"）。学校按办学性质分公办 / 民办；每个主体只归一个主类别，"+
-        "公办学校与公立医院不再重复计入事业单位，各类别互斥、加总等于主体总数。本页仅列示公开登记的机构名称、"+
-        "类别、行政层级、区划与登记地址；距离为经纬度直线距离估算，部分主体坐标为登记机关或区县中心级定位，"+
-        "同址机构距离相同。结果仅供行内政务合作位置参考，现场应用请以登记地址复核。";
+      radNote.innerHTML="数据来源：资料库 DATA 文件夹「机构整合总表」（12 来源按统一社会信用代码去重，"+
+        esc(MANIFEST.generated||"")+" 生成，"+(MANIFEST.total||0)+" 家主体，其中 "+(MANIFEST.geoTotal||0)+" 家有坐标，"+
+        esc(MANIFEST.coordSystem||"GCJ-02")+"）。12 类主体互斥、加总等于主体总数；无坐标主体（多为机关/社会组织）已计入区域统计但不在本页测算。"+
+        "本页仅列示公开登记的机构名称、类别、行政层级、区划与登记地址；距离为经纬度直线距离估算，"+
+        "部分主体坐标为登记机关或区县中心级定位，同址机构距离相同。结果仅供行内政务合作位置参考，现场应用请以登记地址复核。";
       // 查询结果默认进入地图视图，清单视图可一键切回；两视图共用同一份筛选结果
       radViewMap.classList.toggle("on",radView==="map");
       radViewList.classList.toggle("on",radView==="list");
