@@ -674,7 +674,7 @@ html = r"""<!DOCTYPE html>
         <!-- 高级设置（可选，默认收起） -->
         <div class="toggle" id="advToggle"><span class="sw"></span><span>高级设置（可选）</span></div>
         <div class="backend" id="advPanel">
-          <p class="backend__tip">本工具前端零 Key：机构定位优先调取技能全网检索核验资料库的真实坐标；未收录时由同源后端代理向高德地图开放平台取得 POI 真实坐标，密钥仅在服务端持有、不下发页面；后端不可用或未配置时自动降级为行政区划中心近似并如实标注。本项为可选自定义后端扩展入口，留空即使用同源定位服务。</p>
+          <p class="backend__tip">可自定义定位服务地址；留空即使用默认服务。</p>
           <label class="fld" for="backendUrl">后端代理地址 <span class="opt">（实时核验，可选）</span></label>
           <input id="backendUrl" class="inp" type="text" placeholder="后端地址，如 https://你的域名" maxlength="200">
           <button class="btn btn-ghost" id="saveBackend" style="margin-top:10px">保存</button>
@@ -815,22 +815,6 @@ html = r"""<!DOCTYPE html>
         <div class="rad-note" id="radNote" style="display:none"></div>
       </section>
 
-      <!-- 使用说明 -->
-      <section class="card">
-        <div class="card__h"><span class="bar"></span><h2>使用说明</h2></div>
-        <ul class="notes">
-          <li>【网点半径内机构】切换顶部第二个模式，模糊录入本行网点名称并点选具体网点，再录入公里半径，点击「查询半径内机构」后即转为地图界面，可一键切回「清单」视图；数据来源为资料库 DATA 文件夹「机构整合总表」（12 来源按统一社会信用代码去重后约 11.75 万家主体，GCJ-02），按地市分片按需加载，页面不携带任何地图 Key 或商业数据凭据。</li>
-          <li>地图叠加街道底图：深蓝大图钉标示本行网点（圆心）与半径圈，彩色小图钉按 12 类区分（机关红、事业单位蓝、公立学校绿、民办非企青绿、公立医院品红、宗教组织棕、社会团体紫、社会组织金、村居委青、经济合作社橙、律所蓝灰、基金会玫红）；每个主体只归一个主类别，统计各类别加总等于主体总数；同址或近距离机构合并为带数字的聚合点；点击彩色小图钉即弹出「单位主要信息」卡，列示单位名称、机构类别、行政层级、所属区划、直线距离、单位负责人（事业/学校/医院/宗教多为公开登记的法定代表人；部分机关为官网现任负责人，带核验时点与来源链接、可点开核对；缺失标注未列示）、登记地址、业务范围（可展开）、备注与坐标，点关闭按钮、卡片外区域或按 Esc 收起；点数字聚合点先列该位置多家单位，再点其中一家看主要信息。支持放大、缩小、复位、全屏、拖拽平移与街道底图开关。街道底图瓦片经同源 /api/tiles 代理取得（静态版经已授权主站跨域代理），页面不直连任何地图域名、不携带地图 Key；底图不可用时自动退回本地绘制的零依赖点位分布图并如实标注。瓦片按 Web Mercator 切片，与等距投影点位在半径范围内局部近似对齐，仅供位置参考。</li>
-          <li>半径查询结果为经纬度直线距离估算，可按机构类别、行政层级与名称关键词筛选并分页，地图与清单同步筛选；仅列示公开登记的机构名称、类别、层级、区划、登记地址，以及单位负责人（法定代表人）与业务范围（部分截断）。负责人分两种口径：事业/学校/医院/宗教为公开登记的法定代表人，不代表现任实际负责人；部分机关为全网检索并交叉核验的官网现任负责人（标注核验时点、附来源链接，快照信息可能随换届变化，以官方任免文件为准）。业务范围按登记口径折叠展示。部分主体坐标为登记机关或区县中心级定位，同址机构距离相同，现场应用请以登记地址复核。</li>
-          <li>适用对象：福建省内及浙江温州地区的党政机关、事业单位、公立学校、民办非企、公立医院、宗教组织、社会团体、社会组织、村居委、经济合作社、律所与基金会十二类主体。部分主体（以机关、社会组织为主）源表未收录经纬度，已纳入区域统计但不在半径地图中测算。</li>
-          <li>距离为基于经纬度的直线距离估算（Haversine 公式），实际步行或驾车距离可能略有差异。</li>
-          <li>网点坐标依据福建海峡银行官网网点目录（2026-08-21 版，共 91 家）结合合规公开地图（GCJ-02）位置实测匹配留存。</li>
-          <li>本工具仅用于政务合作位置参考，录入信息仅保存在本设备本地。</li>
-          <li>本工具分两步：录入机构名称并点击「查询」即反馈最近网点；点击「编制并查看参阅材料」后显示五阶段进度，调取技能全网检索核验资料库、生成证据索引并组装十章 + 两附录的详细材料，完成后弹出全文。</li>
-          <li>机构全称、性质、主要职能、内设机构、上级及下属单位与真实坐标，均由 WorkBuddy 会话侧技能全网检索公开渠道补齐、逐字段留痕后内置；页面不携带任何地图 Key、不直连地图域名。第三章按收录状态分别呈现已核验事实或如实标注的通用研判；负责人姓名按最小必要原则不在公开页面列示，可在「现场补录」回填。支持全屏浏览、复制与下载打印；位置与网点信息仅列于附录 A。</li>
-          <li>定位共三级：① 已收录机构用全网检索核验的真实坐标；② 未收录机构由后端代理取得高德地图 POI 真实坐标（密钥仅服务端持有；静态托管版经已授权跨域代理调用同一后端）；③ 后端不可用、未配置密钥或地图未匹配时，按行政区划中心近似并逐次如实标注。单位画像经后端 /api/profile 调取（凭据仍仅服务端），命中后在结果卡片与「参阅材料」中逐字段列示，未收录或通道不可用时如实标注、不伪造。如需补齐机构事实，请在 WorkBuddy 会话中发起「全网检索补齐」；如需补齐单位画像，发起「画像补齐 &lt;机构全称&gt;」。</li>
-        </ul>
-      </section>
     </main>
 
     <footer class="foot">福建海峡银行最近网点查询工具 · 仅用于政务合作位置参考</footer>
@@ -869,10 +853,6 @@ html = r"""<!DOCTYPE html>
       </div>
       <div class="prog__scroll">
         <ol class="prog__stages" id="progStages"></ol>
-        <details class="prog__note">
-          <summary>编制说明与能力边界</summary>
-          <p>五个阶段均为真实执行：读取网点基准、经同源 /api/profile 调取启信慧眼单位画像并读取核验资料库、拼装证据索引与官方核验入口、按十章体例组装、A4 排版渲染。编制阶段仅向同源后端发起一次画像调取（前端零凭据、不直连商业数据域名）；查询阶段的实时定位亦由同源后端代理，页面不携带地图 Key、不上传或缓存查询内容。画像与资料库均由会话侧核对公开来源后逐字段留痕；未收录或通道不可用时如实标注，不以模板内容冒充核验结果。</p>
-        </details>
       </div>
       <div class="sheet__btns"><button class="btn btn-ghost" type="button" id="cancelProg">取消编制</button></div>
     </div>
@@ -1156,7 +1136,7 @@ html = r"""<!DOCTYPE html>
       var why=unrecognized
         ? "未能从机构名称识别到具体区县"
         : (geoNote||"实时定位通道暂不可用");
-      var head="⚠ 实时高德地图定位未就绪（"+esc(why)+"），已"+approx;
+      var head="⚠ 实时定位暂不可用（"+esc(why)+"），已"+approx;
       var tail=BACKEND_HOME
         ? ('；<a class="badge-link" href="'+esc(BACKEND_HOME)+'&name='+encodeURIComponent(name)+'" target="_blank" rel="noopener">打开完整版（实时定位）→</a>')
         : "；如需以已核验机构事实编制参阅材料，请在 WorkBuddy 会话中发起「全网检索补齐」。";
@@ -1181,10 +1161,10 @@ html = r"""<!DOCTYPE html>
     function doGeoSearch(name){
       var my=++geoToken;
       resultTip.className="tip";
-      resultTip.textContent="正在通过同源后端调取「"+name+"」的真实坐标…";
+      resultTip.textContent="正在获取「"+name+"」的位置信息…";
       hero.style.display="none"; resultList.innerHTML=""; resultActions.style.display="none";
       orgBadge.style.display="block";
-      orgBadge.innerHTML="◌ 正在调取实时真实坐标（同源后端代理 · 前端零 Key）…";
+      orgBadge.innerHTML="◌ 正在获取实时位置…";
       var ctrl=(typeof AbortController!=="undefined")?new AbortController():null;
       var timer=setTimeout(function(){ try{ if(ctrl) ctrl.abort(); }catch(e){} },4500);
       var opt=ctrl?{signal:ctrl.signal,headers:{"Accept":"application/json"}}:{headers:{"Accept":"application/json"}};
@@ -1213,12 +1193,12 @@ html = r"""<!DOCTYPE html>
       orgBadge.style.display="block";
       orgBadge.innerHTML="✓ 已取得实时真实坐标：<b>"+esc(g.title||name)+"</b>"+
         (g.address?" · "+esc(g.address):"")+
-        " · "+esc(j.provider||"高德地图开放平台")+"（GCJ-02，" +esc(j.verifiedAt||"")+"）";
+        " · "+esc(j.provider||"公开地图")+"（GCJ-02，" +esc(j.verifiedAt||"")+"）";
       lastQuery={name:name,mode:"geo",region:hint,
         geo:{title:g.title||name,address:g.address||"",lat:g.lat,lng:g.lng,
              source:g.source,provider:j.provider,verifiedAt:j.verifiedAt},
         intel:null,items:items,geoNote:""};
-      renderResult(items, "该机构实时真实坐标（后端代理定位）", "");
+      renderResult(items, "该机构实时定位坐标", "");
       showProfile(name);
     }
 
@@ -1259,7 +1239,7 @@ html = r"""<!DOCTYPE html>
       if(!name){ box.style.display="none"; return; }
       var my=++profToken;
       box.style.display="block";
-      box.innerHTML='<div class="pb__head">◌ 正在调取启信慧眼单位画像…</div>';
+      box.innerHTML='<div class="pb__head">◌ 正在调取单位画像…</div>';
       var url=PROFILE_PROXY ? (PROFILE_PROXY+encodeURIComponent(name)) : ("api/profile?name="+encodeURIComponent(name));
       fetch(url,{cache:"no-store",headers:{"Accept":"application/json"}})
         .then(function(r){ return (r && r.ok) ? r.json() : null; })
@@ -1273,7 +1253,7 @@ html = r"""<!DOCTYPE html>
               rows+='<div class="pb__row"><span class="pb__k">'+esc(labels[k])+'</span><span class="pb__v">'+esc(String(f.v))+'</span></div>';
             }
           });
-          box.innerHTML='<div class="pb__head">🏛 启信慧眼单位画像（'+esc(j.provider||"")+(j.verifiedAt?(" · "+esc(j.verifiedAt)+" 核验"):"")+'）</div>'+
+          box.innerHTML='<div class="pb__head">🏛 单位画像（'+esc(j.provider||"")+(j.verifiedAt?(" · "+esc(j.verifiedAt)+" 核验"):"")+'）</div>'+
             (rows?('<div class="pb__rows">'+rows+'</div>'):'<div class="pb__row"><span class="pb__v">该单位已收录，但未公示可核验字段</span></div>')+
             '<div class="pb__foot">完整字段与证据索引见「编制并查看参阅材料」。</div>';
         })
@@ -1291,13 +1271,13 @@ html = r"""<!DOCTYPE html>
       var items=computeItems({lat:o.geo.lat,lng:o.geo.lng});
       var cov=intelCoverage(o);
       orgBadge.style.display="block";
-      orgBadge.innerHTML="✓ 已命中技能全网检索核验资料库：<b>"+esc(o.name)+"</b> · "+
+      orgBadge.innerHTML="✓ 已命中已核验机构资料：<b>"+esc(o.name)+"</b> · "+
         esc(intelFieldText(o.fields.orgType))+" · "+esc(intelFieldText(o.fields.address))+
         "（"+esc(o.verifiedAt)+" 核验，"+cov.sources+" 条证据）";
       lastQuery={name:name,mode:"intel",region:hint,
         geo:{title:o.name,address:intelFieldText(o.fields.address),lat:o.geo.lat,lng:o.geo.lng},
         intel:o,items:items,geoNote:""};
-      renderResult(items, "该机构真实位置（技能全网检索核验坐标）", "");
+      renderResult(items, "该机构真实位置（已核验坐标）", "");
       showProfile(name);
     }
 
@@ -1510,7 +1490,7 @@ html = r"""<!DOCTYPE html>
             /* 网络异常/取消：保留已展示的全量本地候选，但标注高德未就绪 */
             if(my!==sugToken) return;
             sugGeoStatus="warn"; sugGeoReason="后端不可达";
-            if(merged.length) renderSug(merged, "相近机构名称 · 点击直接查询（高德实时未就绪：后端不可达，静态页无后端）");
+            if(merged.length) renderSug(merged, "相近机构名称 · 点击直接查询（实时联想暂不可用）");
           });
       }).catch(function(){
         if(my!==sugToken) return;
@@ -1565,7 +1545,7 @@ html = r"""<!DOCTYPE html>
         })
         .catch(function(e){
           resultTip.className="tip err";
-          resultTip.textContent="实时查询请求失败（后端不可达）："+e.message+"；已切换为本地行政区划估算。";
+          resultTip.textContent="实时查询暂不可用："+e.message+"；已切换为本地行政区划估算。";
           runLocalSearch();
         });
     }
@@ -1604,13 +1584,13 @@ html = r"""<!DOCTYPE html>
     function buildShareIntel(q){
       var o=q.intel, text="【福建海峡银行最近网点查询结果】\n";
       text+="查询机构："+q.name+"（资料库规范名称："+o.name+"）\n";
-      text+="机构坐标："+o.geo.lat+", "+o.geo.lng+"（技能全网检索核验，"+o.verifiedAt+"）\n";
+      text+="机构坐标："+o.geo.lat+", "+o.geo.lng+"（已核验，"+o.verifiedAt+"）\n";
       text+="以下为距离最近的福建海峡银行网点（直线距离估算）：\n";
       (q.items||[]).slice(0,8).forEach(function(it,i){
         var b=it.branch||{};
         text+=(i+1)+". "+b.name+"（"+(b.type||"二级支行")+"，距离："+fmtDist(it.dist)+"）："+(b.address||"地址未收录")+"；电话："+(b.phone||"—")+"\n";
       });
-      text+="——数据来源：福建海峡银行官网公开网点目录（2026-08-21 版，共 "+BRANCHES.length+" 家）与技能全网检索核验资料库；距离仅供参考。";
+      text+="——数据来源：福建海峡银行官网公开网点目录（2026-08-21 版，共 "+BRANCHES.length+" 家）与已核验机构资料库；距离仅供参考。";
       return text;
     }
     copyBtn.addEventListener("click",function(){
@@ -1705,7 +1685,7 @@ html = r"""<!DOCTYPE html>
     }
     var BRIEF_STAGES=[
       {t:"读取网点基准与机构类别知识库", d:"官网公开网点目录 · 机构画像知识库", pct:14},
-      {t:"调取启信慧眼单位画像与核验资料库", d:"后端 /api/profile · 机构登记画像 · 逐字段核验状态", pct:40},
+      {t:"调取单位画像与核验资料", d:"机构登记画像 · 逐字段核验状态", pct:40},
       {t:"生成证据索引与官方核验直达入口", d:"来源链接 · 口径差异 · 时点复核入口", pct:58},
       {t:"按十章体例组装参阅材料", d:"已核验事实 · 场景 · 方向 · 合规边界", pct:82},
       {t:"A4 排版渲染与密级标识校验", d:"行内参考 请勿外传", pct:100}
@@ -1763,7 +1743,7 @@ html = r"""<!DOCTYPE html>
       // ② 编制阶段真实调取启信慧眼单位画像（后端 /api/profile，静态版经跨域代理）+ 读取会话侧核验资料库
       .then(function(){
         if(!alive()) return null;
-        stageStart(1,"正在经后端 /api/profile 调取启信慧眼单位画像，并读取技能全网检索核验资料库…");
+        stageStart(1,"正在调取单位画像并读取核验资料…");
         q.intel = q.intel || lookupIntel(q.name) || null;
         var cov = q.intel ? intelCoverage(q.intel) : null;
         var pUrl = PROFILE_PROXY ? (PROFILE_PROXY+encodeURIComponent(q.name||""))
@@ -1779,7 +1759,7 @@ html = r"""<!DOCTYPE html>
           q.profileReason = j ? (j.reason||"") : "offline";
           var p = q.profile && q.profile.profile;
           var msg = p
-            ? ("已调取启信慧眼画像："+p.name+" · "+Object.keys(p.fields||{}).length+" 类字段 / "+(p.sources||[]).length+" 项接口来源（"+(q.profile.verifiedAt||"—")+" 核验）"+(cov?("；资料库另命中 "+q.intel.name+" "+cov.ok+" 项字段"):""))
+            ? ("已调取单位画像："+p.name+" · "+Object.keys(p.fields||{}).length+" 类字段 / "+(p.sources||[]).length+" 项接口来源（"+(q.profile.verifiedAt||"—")+" 核验）"+(cov?("；资料库另命中 "+q.intel.name+" "+cov.ok+" 项字段"):""))
             : ("画像调取未命中："+profileReasonText(q)+"；第三章按既有口径如实标注，不伪造画像");
           setProg(2, BRIEF_STAGES[1].pct, msg);
           return sleepProg(420);
@@ -1873,7 +1853,7 @@ html = r"""<!DOCTYPE html>
       try{ if(v) localStorage.setItem("fjhx_backend_url",v); else localStorage.removeItem("fjhx_backend_url"); }catch(e){}
       BACKEND_URL=v;
       backendStatus.style.display="block"; backendStatus.className="tip";
-      backendStatus.textContent=v?"已保存自定义后端地址；留空则使用同源实时定位服务（前端零 Key）。":"已清除，恢复同源实时定位服务；无后端时自动降级为行政区划中心近似。";
+      backendStatus.textContent=v?"已保存自定义服务地址；留空即使用默认定位服务。":"已清除，恢复默认定位服务。";
     });
 
     // ===== 网点半径内机构查询（2026-11-12）=====
@@ -2587,16 +2567,15 @@ html = r"""<!DOCTYPE html>
         '<text class="rad-map__ov" x="'+(16+scalePx).toFixed(1)+'" y="'+(H-12)+'">'+trimNum(scaleKm)+' km</text>';
       var tileState=!tilesAvailable
         ? '<span class="mh">街道底图未就绪 · 已显示零依赖点位分布图</span>'
-        : (tilesOn ? '<span class="mh">街道底图：同源代理 · 前端零 Key</span>'
+        : (tilesOn ? '<span class="mh">街道底图已加载</span>'
                    : '<span class="mh">街道底图已关闭 · 点位分布图</span>');
       radMapHead.innerHTML='<span class="mh">圆心 <b>'+esc(radCenter.name)+'</b></span>'+
         '<span class="mh">半径 <b>'+radKm+' km</b></span>'+
         '<span class="mh">当前视图 <b>'+radShown.length+'</b> 家</span>'+
-        '<span class="mh">街道底图 + 等距投影点位图层（局部近似对齐）</span>'+tileState;
+        '<span class="mh">街道底图 + 机构点位</span>'+tileState;
       radMapNote.innerHTML="图钉颜色按资料库登记的机构类别区分（聚合点按该点内多数类别着色）；同址或近距离机构合并为带数字的聚合点，点击可展开明细。"+
         "部分主体坐标为登记机关或区县中心级定位，同址机构位置重合属正常现象，现场应用请以登记地址复核。"+
-        "街道底图瓦片经同源 /api/tiles 代理取得（静态版经已授权主站跨域代理），页面不直连任何地图域名、不携带地图 Key；"+
-        "底图不可用时自动退回本地绘制的点位分布图并如实标注。瓦片按 Web Mercator 切片，与等距投影点位在半径范围内局部近似对齐，仅供位置参考。";
+        "底图不可用时自动切换为点位分布图；图钉位置仅供走访参考，现场请以登记地址复核。";
       renderTiles({z:tz,wx:wx,wy:wy,s:tileScale,cx:cx,cy:cy,W:W,H:H});
     }
     function pinInfoRows(x){
