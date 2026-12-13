@@ -489,6 +489,16 @@
           ["机构事实数据", q.intel ? ("已核验机构资料库（"+q.intel.name+"，核验日期 "+q.intel.verifiedAt+"，"+intelCoverage(q.intel).sources+" 条公开来源，见第三章第八节证据索引）") : "该机构尚未纳入已核验机构资料库，第三章为同类机构通用研判"],
           ["机构定位数据", q.intel ? ("公开地图 POI 与官网公布地址交叉核验的经纬度（"+q.intel.geo.lat+", "+q.intel.geo.lng+"）") : ((q.mode==="geo"&&q.geo) ? ("实时定位取得的真实坐标（"+q.geo.lat+", "+q.geo.lng+"），GCJ-02") : "行政区划中心近似（内置区县中心坐标），"+(q.geoNote||"实时定位未取得坐标"))],
           ["单位画像", profileHit(q) ? ("单位核验画像（"+q.profile.profile.name+"，核验时点 "+(q.profile.verifiedAt||"—")+"，"+Object.keys(q.profile.profile.fields||{}).length+" 类字段，见第三章第九节）") : "本次编制未取得该单位画像，已按未收录口径如实标注（原因见第三章第九节）"],
+          ["联网核验线索", ((q.adoptedClues||[]).length && q.webClues && (q.webClues.items||[]).length)
+             ? (function(){
+                 var got=q.webClues.fetchedAt||"", parts=[];
+                 (q.adoptedClues||[]).forEach(function(i){
+                   var it=(q.webClues.items||[])[i]; if(!it) return;
+                   parts.push("【"+(it.title||"线索")+"】"+it.url+"（来源："+(it.source||"—")+"，抓取时点："+got+"；未经逐字段核验）");
+                 });
+                 return parts.length?(parts.length+" 条已采纳待核验线索："+parts.join("　")):"本次编制未采纳联网检索线索";
+               })()
+             : "本次编制未取得或未采纳联网检索线索"],
           ["网点数据","福建海峡银行官网公开网点目录（2026-08-21 版，共 "+BRANCHES.length+" 家），含网点名称、地址与公开电话"],
           ["距离口径","按经纬度估算的直线距离，实际步行或驾车距离可能存在差异"],
           ["业务内容依据","同类机构通用业务场景与行内机构业务通用服务类别，均为研判 / 通用清单，非该单位事实"],
