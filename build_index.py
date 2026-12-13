@@ -46,6 +46,13 @@ SUGGEST_PROXY_URL = os.environ.get("SUGGEST_PROXY_URL", "").strip()
 # 例：https://fjhx-branch-distance.app.workbuddy.host/api/tiles?sharecode=RTP3JR7MH6&
 TILE_PROXY_URL = os.environ.get("TILE_PROXY_URL", "").strip()
 
+# 联网核验检索跨域代理：构建时注入 SEARCH_PROXY_URL，则编制阶段经该 URL 调主链接后端
+# /api/search 检索公开网页线索（服务端受控代理，前端零 Key、不直连搜索域名）。
+# 主链接（同源）留空，使用相对路径 api/search。静态 Pages 版注入完整 URL（含 sharecode），
+# 例：https://fjhx-branch-distance.app.workbuddy.host/api/search?sharecode=RTP3JR7MH6&name=
+# 检索结果仅作「待核验线索」，人工采纳后方并入附录 B 证据索引，不自动写入已核验事实。
+SEARCH_PROXY_URL = os.environ.get("SEARCH_PROXY_URL", "").strip()
+
 # 参阅材料 CSS：规范固化自 fjhx-doc-pipeline/references/style-guide.md
 # （深蓝 #0D47A1 / 中蓝 #1976D2 / 浅蓝底 #eef3fb，微软雅黑，A4 12mm×13mm，
 #   cover 左侧竖条、章节标题下划线、kv-table 深蓝表头、note 虚线资料来源）
@@ -598,6 +605,24 @@ html = r"""<!DOCTYPE html>
     .fill__row{display:flex;gap:9px;margin-top:8px}
     .fill__row .btn{height:34px;flex:0 0 auto;padding:0 12px;font-size:12px}
     @media (max-width:560px){.fill__grid{grid-template-columns:1fr}}
+    /* ===== 联网核验线索区（2026-12-13 · 服务端受控检索，结果仅作待核验线索） ===== */
+    .webclues{border:1px dashed var(--brand-line);background:#fffdf5;border-radius:9px;
+      padding:8px 10px;margin-bottom:10px;font-size:12px}
+    .webclues summary{cursor:pointer;color:var(--brand-deep);font-weight:700;list-style:none;line-height:1.5}
+    .webclues summary::-webkit-details-marker{display:none}
+    .webclues summary:before{content:"▸ "}
+    .webclues[open] summary:before{content:"▾ "}
+    .wc__tip{color:var(--ink-3);font-size:11px;line-height:1.55;margin-top:7px}
+    .wc__item{border-top:1px solid #eee8d5;padding:7px 0 3px}
+    .wc__t{color:var(--ink);font-weight:600;font-size:12px;line-height:1.45}
+    .wc__m{color:var(--ink-3);font-size:10.5px;line-height:1.5;margin-top:2px;word-break:break-all}
+    .wc__m a{color:var(--brand);text-decoration:none}
+    .wc__s{color:var(--ink-2);font-size:11px;line-height:1.5;margin-top:3px}
+    .wc__adopt{margin-top:4px}
+    .wc__adopt button{border:1px solid var(--brand-line);background:#fff;color:var(--brand-deep);
+      border-radius:7px;padding:3px 10px;font-size:11px;font-weight:600;cursor:pointer}
+    .wc__adopt button.on{background:var(--ok-soft);color:#13683a;border-color:#7fc4a0}
+    .wc__empty{color:var(--ink-3);font-size:11px;margin-top:7px}
     /* ===== 两阶段编制：资料库调取进度层（2026-11-07 · 前端零 Key） ===== */
     .mask--prog{z-index:70}
     .sheet--prog{display:flex;flex-direction:column;max-width:440px;max-height:88vh;overflow:hidden}
@@ -879,6 +904,11 @@ html = r"""<!DOCTYPE html>
         <div class="fill__tip">补录内容即时写入第三章，并同步到「复制全文」「下载/打印」；仅保存在当前页面内存，不上传、不持久化，退出页面即失效。未填写项一律标注「待核实」。</div>
         <div class="fill__row"><button class="btn btn-ghost" type="button" id="fillReset">清空补录</button></div>
       </details>
+      <details class="webclues" id="webCluesBox">
+        <summary>◈ 联网核验线索（公开检索 · 采纳后并入附录 B 证据索引）</summary>
+        <div class="wc__tip">编制时由系统服务检索公开网页线索，仅供核对机构名称写法与官方入口；<b>未经逐字段核验，不作为已核验事实</b>。点击「采纳」后，该线索连同来源 URL 与抓取时点写入附录 B；不采纳则不进入材料。</div>
+        <div id="webCluesList"></div>
+      </details>
       <div class="doc" id="briefPreview"></div>
       <div class="sheet__btns">
         <button class="btn btn-primary" id="copyBrief">复制全文</button>
@@ -1105,6 +1135,9 @@ html = r"""<!DOCTYPE html>
     // 街道底图瓦片代理（构建时注入）：主站留空使用同源 /api/tiles?；静态版注入主站完整 URL。
     // 页面只向该 URL 请求瓦片图片，不直连任何地图域名、不携带任何 Key。
     var TILE_BASE = "__TILE_PROXY__" || "/api/tiles?";
+    // 联网核验检索代理 URL（构建时注入）：非空时编制阶段经该 URL 调主链接后端 /api/search
+    // 检索公开网页线索；留空则使用同源相对路径。前端零 Key，不直连任何搜索域名。
+    var SEARCH_PROXY = "__SEARCH_PROXY__";
     // 由跨域代理 URL 推导「完整版（实时定位）」主页，用于实时定位通道不可用时的自愈跳转。
     // 主链接（同源）GEO_PROXY 为空 → BACKEND_HOME 为空 → 不渲染自愈入口。
     var BACKEND_HOME = (function(){
@@ -1655,6 +1688,45 @@ html = r"""<!DOCTYPE html>
       briefPreview.scrollTop=top;
     }
 
+    // —— 联网核验线索区：服务端检索结果仅作待核验线索，人工采纳后并入附录 B 证据索引 ——
+    var webCluesList=$("webCluesList");
+    function renderWebClues(){
+      if(!webCluesList) return;
+      var q=lastQuery;
+      if(!q || !q.webClues || !(q.webClues.items||[]).length){
+        var why=q ? (q.webCluesReason||"") : "";
+        webCluesList.innerHTML='<div class="wc__empty">本次未取得公开检索线索'+(why?("（"+esc(why)+"）"):"")+
+          '；可沿用第三章官方核验直达入口人工核对。</div>';
+        return;
+      }
+      var items=q.webClues.items, got=q.webClues.fetchedAt||"";
+      webCluesList.innerHTML=items.map(function(it,i){
+        var adopted=(q.adoptedClues||[]).indexOf(i)>=0;
+        var snip=it.snippet||"";
+        if(snip.length>110) snip=snip.slice(0,110)+"…";
+        return '<div class="wc__item">'+
+          '<div class="wc__t">'+(i+1)+'. '+esc(it.title||"（无标题）")+'</div>'+
+          '<div class="wc__m"><a href="'+esc(it.url||"")+'" target="_blank" rel="noopener">'+esc(it.url||"")+'</a></div>'+
+          (snip?('<div class="wc__s">'+esc(snip)+'</div>'):"")+
+          '<div class="wc__m">来源：'+esc(it.source||"—")+'　抓取时点：'+esc(got)+'</div>'+
+          '<div class="wc__adopt"><button type="button" data-wc="'+i+'" class="'+(adopted?"on":"")+'">'+
+            (adopted?"✓ 已采纳（点击取消）":"采纳为线索证据")+'</button></div></div>';
+      }).join("");
+      Array.prototype.forEach.call(webCluesList.querySelectorAll("button[data-wc]"),function(btn){
+        btn.addEventListener("click",function(){
+          if(!lastQuery) return;
+          var idx=Number(btn.getAttribute("data-wc"));
+          lastQuery.adoptedClues=lastQuery.adoptedClues||[];
+          var at=lastQuery.adoptedClues.indexOf(idx);
+          if(at>=0) lastQuery.adoptedClues.splice(at,1);
+          else lastQuery.adoptedClues.push(idx);
+          renderWebClues();
+          rerenderBrief();
+          toast(at>=0?"已取消采纳":"已采纳，已并入附录 B 证据索引");
+        });
+      });
+    }
+
     // —— 现场补录：负责人 / 上级及下属单位，仅内存，不持久化 ——
     var FILL_MAP={fillLeader:"leader",fillFinanceLeader:"financeLeader",fillContact:"contact",
                   fillOtherLeader:"otherLeader",fillSuperior:"superior",
@@ -1686,7 +1758,7 @@ html = r"""<!DOCTYPE html>
     var BRIEF_STAGES=[
       {t:"读取网点基准与机构类别知识库", d:"官网公开网点目录 · 机构画像知识库", pct:14},
       {t:"调取单位画像与核验资料", d:"机构登记画像 · 逐字段核验状态", pct:40},
-      {t:"生成证据索引与官方核验直达入口", d:"来源链接 · 口径差异 · 时点复核入口", pct:58},
+      {t:"联网检索公开线索并生成证据索引", d:"待核验线索 · 来源链接 · 时点复核入口", pct:58},
       {t:"按十章体例组装参阅材料", d:"已核验事实 · 场景 · 方向 · 合规边界", pct:82},
       {t:"A4 排版渲染与密级标识校验", d:"行内参考 请勿外传", pct:100}
     ];
@@ -1765,11 +1837,25 @@ html = r"""<!DOCTYPE html>
           return sleepProg(420);
         });
       })
-      // ③ 证据索引与官方核验直达入口（真实拼装）
+      // ③ 联网核验检索（服务端受控代理 /api/search）+ 证据索引与官方核验直达入口
       .then(function(){
         if(!alive()) return null;
-        setProg(2, BRIEF_STAGES[1].pct, "正在拼装证据索引、口径差异说明与官方核验直达入口…");
-        return sleepProg(260);
+        setProg(2, BRIEF_STAGES[1].pct, "正在检索公开网页线索、拼装证据索引与官方核验直达入口…");
+        q.adoptedClues = q.adoptedClues || [];
+        var sUrl = SEARCH_PROXY ? (SEARCH_PROXY+encodeURIComponent(q.name||""))
+                                : ("api/search?name="+encodeURIComponent(q.name||""));
+        var sReq = (typeof fetch==="function")
+          ? fetch(sUrl, {cache:"no-store"})
+              .then(function(r){ return r.ok ? r.json() : null; })
+              .catch(function(){ return null; })
+          : Promise.resolve(null);
+        return sReq.then(function(j){
+          if(!alive()) return null;
+          q.webClues = (j && j.found && j.items && j.items.length) ? j : null;
+          q.webCluesReason = j ? (j.reason||j.message||"") : "offline";
+          renderWebClues();
+          return sleepProg(220);
+        });
       })
       .then(function(){ if(!alive()) return; stageDone(2); return sleepProg(140); })
       // ④ 十章组装（真实生成并校验密级标识）
@@ -2790,11 +2876,12 @@ html = html.replace("__GEO_PROXY__", GEO_PROXY_URL)
 html = html.replace("__PROFILE_PROXY__", PROFILE_PROXY_URL)
 html = html.replace("__SUGGEST_PROXY__", SUGGEST_PROXY_URL)
 html = html.replace("__TILE_PROXY__", TILE_PROXY_URL)
+html = html.replace("__SEARCH_PROXY__", SEARCH_PROXY_URL)
 html = html.replace("__LOCAL_SUGGEST_JS__", LOCAL_SUGGEST_JS)
 # 强校验：构建产物不得残留任何占位符、地图 Key 变量或外部接口调用痕迹
 for _bad in ("__ORG_INTEL_JS__", "__NEARBY_MANIFEST_JS__", "__NEARBY_VER__",
              "__MAP_KEY_EXPR__", "__GEO_PROXY__", "__PROFILE_PROXY__",
-             "__SUGGEST_PROXY__", "__TILE_PROXY__", "__LOCAL_SUGGEST_JS__",
+             "__SUGGEST_PROXY__", "__TILE_PROXY__", "__SEARCH_PROXY__", "__LOCAL_SUGGEST_JS__",
              "__REGION_STATS_JS__", "String.fromCharCode", "apis.map.qq.com", "restapi.amap.com"):
     assert _bad not in html, "构建产物残留禁止内容：" + _bad
 # 前端零直连：页面不得出现瓦片服务域名，瓦片一律经 /api/tiles 代理。
