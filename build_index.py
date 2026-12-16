@@ -120,7 +120,7 @@ NEARBY_MANIFEST_JSON = os.path.join(BASE, "nearby_data", "manifest.json")
 with open(NEARBY_MANIFEST_JSON, "r", encoding="utf-8") as _f:
     NEARBY_MANIFEST = json.load(_f)
 NEARBY_MANIFEST_JS = json.dumps(NEARBY_MANIFEST, ensure_ascii=False, separators=(",", ":"))
-NEARBY_VER = "20261212a"   # 数据重建后递增（2026-12-12：机构整合总表替换五份清单，6 类→12 类，分片新增街道列），用于分片 URL 绕缓存
+NEARBY_VER = "20261216a"   # 数据重建后递增（2026-12-16：公办校学段分类修正——「XX学院附属X小学」归位小学、职教强标识优先，分片学段码 row[11] 重建），用于分片 URL 绕缓存
 
 # 机构名称本地联想词库（2026-11-08）：公开级画像库 8 家 + 核验资料库 4 家的规范名与别名，
 # 构建时内联。后端联想限流/不可达时前端仍即时给出候选（零网络请求），且只给已核验主体、不伪造。
@@ -366,21 +366,35 @@ html = r"""<!DOCTYPE html>
     .region-results{margin-top:14px;border-top:1px dashed var(--line);padding-top:12px}
     .region-results__title{font-size:13px;font-weight:700;color:var(--ink);margin-bottom:9px}
     .region-results__note{margin-top:9px;font-size:11.5px;color:var(--ink-3);line-height:1.55}
-    /* 区域统计表：固定布局 + 紧凑字号，确保 8 列在 390px 窄屏一屏内完整展示、不横向溢出 */
-    .region-table{width:100%;table-layout:fixed;border-collapse:collapse;font-size:11px;border-radius:9px;overflow:hidden;border:1px solid var(--line)}
-    .region-table th,.region-table td{border:1px solid var(--line);padding:7px 2px;vertical-align:middle;background:#fbfdff;min-width:0;text-align:center;word-break:break-all}
-    .region-table thead th{background:var(--brand-soft);color:var(--brand-deep);font-weight:700;font-size:10.5px;line-height:1.25}
-    .region-table th.cat, .region-table td.cat{font-weight:700;text-align:left;width:19%;padding-left:6px;padding-right:4px;font-size:11px}
-    .region-table td.num{font-variant-numeric:tabular-nums;font-weight:600;color:var(--ink);white-space:nowrap;font-size:10.5px}
-    .region-table td.ctl{color:var(--ink-2)}
-    .region-table td.total, .region-table .stats-row-total td{font-weight:800;color:var(--brand-deep);background:#f4f7ff}
-    .region-table tbody tr:hover{background:var(--brand-soft)}
-    .region-table .clickable{cursor:pointer}
-    .region-table thead th.clickable{color:var(--brand-deep);border-bottom:2px solid var(--brand)}
-    .region-table thead th.clickable:active{background:#e6eefc}
-    .region-table td.clickable.has-data{color:var(--brand-deep);text-decoration:underline dotted rgba(26,91,184,.45);text-underline-offset:3px}
-    .region-table td.clickable:hover{background:var(--brand-soft)}
+    /* 区域统计：卡片式布局（每地区一张卡片，12类按 2×6 网格），390px 窄屏友好、不溢出 */
+    .rgn-list{display:flex;flex-direction:column;gap:9px}
+    .rgn-card{border:1px solid var(--line);border-radius:10px;background:#fff;overflow:hidden}
+    .rgn-card__hd{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;background:var(--brand-soft);border-bottom:1px solid var(--line)}
+    .rgn-card__nm{flex:1;min-width:0;font-weight:700;color:var(--brand-deep);font-size:11.5px;line-height:1.3;word-break:break-all}
+    .rgn-card__sum{flex:0 0 auto;font-size:10.5px;color:var(--ink-2);white-space:nowrap}
+    .rgn-card__sum b{font-size:12px;color:var(--brand-deep);font-variant-numeric:tabular-nums}
+    .rgn-card__grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:5px;padding:8px}
+    .rgn-card__grid--lv{grid-template-columns:repeat(5,minmax(0,1fr))}
+    .rgn-xt{display:grid;grid-template-columns:1.15fr repeat(5,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:8px;overflow:hidden;margin:8px}
+    .rgn-xt__h,.rgn-xt__rowcat,.rgn-xt__n{background:#fff;min-width:0;padding:6px 2px;text-align:center;font-size:9.5px;line-height:1.25;overflow:hidden}
+    .rgn-xt__h{background:var(--brand-soft);color:var(--brand-deep);font-weight:700;font-size:9px}
+    .rgn-xt__h--cat{text-align:left;padding-left:6px}
+    .rgn-xt__rowcat{text-align:left;padding-left:6px;font-weight:600;color:var(--ink-2);font-size:9.5px;white-space:nowrap;text-overflow:ellipsis}
+    .rgn-xt__n{font-variant-numeric:tabular-nums;font-weight:600;cursor:pointer}
+    .rgn-xt__n.has-data{color:var(--brand-deep)}
+    .rgn-xt__n:hover{background:var(--brand-soft)}
+    .rgn-xt__n--total,.rgn-xt__rowcat--total{font-weight:800;color:var(--brand-deep);background:#f4f7ff}
+    .rgn-xt__n--total{cursor:default}
+    .rgn-cell{min-width:0;border:1px solid var(--line);border-left:3px solid var(--brand);border-radius:7px;background:#fbfdff;padding:4px 2px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;cursor:pointer;overflow:hidden}
+    .rgn-cell:hover{background:var(--brand-soft)}
+    .rgn-cell.has-data .rgn-cell__n{color:var(--brand-deep)}
+    .rgn-cell__n{font-variant-numeric:tabular-nums;font-weight:700;color:var(--ink);font-size:11px;line-height:1.15;white-space:nowrap}
+    .rgn-cell__l{max-width:100%;font-size:8.5px;color:var(--ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.2}
+    .rgn-card--total{background:#f4f7ff;border-color:var(--brand)}
+    .rgn-card--total .rgn-card__hd{background:#e6eefc}
+    .rgn-cell--total{background:#fff;cursor:pointer}
     .pin-card__li .a{color:var(--brand-deep)}
+    .seg-tag{font-size:9px;font-weight:600;margin-left:4px;white-space:nowrap}
 
     /* 模式切换与「网点辐射查询」 */
     .mode-tabs{display:flex;gap:5px;padding:4px;background:#dfe9f7;border-radius:13px;margin-bottom:14px}
@@ -723,7 +737,7 @@ html = r"""<!DOCTYPE html>
 
         <div class="region-results" id="regionQueryResults" style="display:none">
           <div class="region-results__title" id="regionQueryResultTitle"></div>
-          <table class="region-table" id="regionQueryTable"></table>
+          <div class="region-results__list" id="regionQueryTable"></div>
           <div class="region-results__note" id="regionQueryResultNote"></div>
         </div>
       </section>
@@ -1995,6 +2009,14 @@ html = r"""<!DOCTYPE html>
         regionQueryResults=$("regionQueryResults"), regionQueryResultTitle=$("regionQueryResultTitle"),
         regionQueryTable=$("regionQueryTable"), regionQueryResultNote=$("regionQueryResultNote");
     var CAT_ORDER=CAT_BITS.slice();
+    // 行政层级维度：0 未标明 / 1 中央级 / 2 省属 / 3 市属 / 4 区县属（街镇属 5 当前数据为 0，不展示）
+    var LV_ORDER=[0,1,2,3,4];
+    var LV_NAMES={0:"未标明",1:"中央级",2:"省属",3:"市属",4:"区县属"};
+    var LV_COLORS={0:"#9aa5b5",1:"#b03a2e",2:"#7b5cc4",3:"#1a5bb8",4:"#1f9d57"};
+    // 公办校学段：展示顺序 大学/高职 → 高中 → 初中 → 小学 → 幼儿园 → 其他
+    var SEG_ORDER=[1,2,3,4,5,0];
+    var SEG_NAMES={0:"其他",1:"大学/高职",2:"高中",3:"初中",4:"小学",5:"幼儿园"};
+    var SEG_COLORS={0:"#8a97aa",1:"#7b5cc4",2:"#b03a2e",3:"#e07b39",4:"#1f9d57",5:"#c0397a"};
     var regionQuerySelected=[]; // 已解析的已选地区 [{level,name,key,matrix}]
 
     function regionMatchesReg(regions,name){
@@ -2033,8 +2055,8 @@ html = r"""<!DOCTYPE html>
       function pushReg(r){
         if(!r) return;
         if(list.some(function(o){return o.level===r.level && o.name===r.name;})) return;
-        list.push({level:r.level,name:r.name,key:r.key,matrix:r.matrix,
-                   ci:r.ci,srcs:r.srcs,refs:r.refs});
+        list.push({level:r.level,name:r.name,key:r.key,matrix:r.matrix,lvMatrix:r.lvMatrix,
+                   crossMatrix:r.crossMatrix,ci:r.ci,srcs:r.srcs,refs:r.refs});
       }
       for(var i=0;i<texts.length;i++){
         var r=regionMatchesReg(regs,texts[i]);
@@ -2053,6 +2075,7 @@ html = r"""<!DOCTYPE html>
       return list; // 返回全新列表，不累积全局，确保每次查询以本次录入为准
     }
     // 渲染查询结果表（含各类别数量与合计）
+    // 渲染查询结果（卡片式：每地区一张卡片，12类 2×6 网格，窄屏友好、不溢出）
     function renderRegionQuery(){
       var regs=regionQuerySelected;
       if(!regs.length){
@@ -2062,50 +2085,80 @@ html = r"""<!DOCTYPE html>
       }
       regionQueryHint.style.display="none";
       regionQueryResults.style.display="block";
-      regionQueryResultTitle.textContent="所选地区统计（共 "+regs.length+" 个地区，点击栏目名称或数字可查看具体单位明细）";
-      // 完整表 HTML：表头 + 地区明细行 + 合计行。栏目名称与数字单元格可点击，弹出该区域该类别单位明细。
-      var html='<table class="region-table"><thead><tr><th class="cat">地区</th>';
-      CAT_ORDER.forEach(function(k){ html+='<th class="ctl clickable" data-cat="'+k+'" title="'+(CAT_NAMES[k]||"")+'">'+(CAT_SHORT[k]||"")+'</th>'; });
-      html+='<th class="ctl total">合计</th></tr></thead><tbody>';
-      var sum=CAT_ORDER.map(function(){return 0;}); // 12 类（随 CAT_ORDER 长度自适应，避免 6→12 升级后合计 NaN）
-      var grand=0; // 各明细行全类别加总的累加值，用于合计行「总计」
-      regs.forEach(function(r,ri){
-        if(!r.matrix) return;
-        var rowsum=0; // 单地区各类别全加总，用作该行「合计」列
-        var row='<tr><td class="cat"><b style="color:var(--brand-deep)">'+esc(r.name)+'</b></td>';
-        CAT_ORDER.forEach(function(k,ci){
-          var v=(r.matrix&&r.matrix[ci])||0;
-          var cls='num clickable'+(v?' has-data':'');
-          row+='<td class="'+cls+'" data-cat="'+k+'" data-reg="'+ri+'">'+v+'</td>';
-          sum[ci]+=v;
-          rowsum+=v;
+      regionQueryResultTitle.textContent="所选地区统计（共 "+regs.length+" 个地区，按机构类别 × 行政层级交叉列示；点击数字可查看具体单位明细）";
+      var html='<div class="rgn-list">';
+      var crossSum=CAT_ORDER.map(function(){return LV_ORDER.map(function(){return 0;});});
+      // 交叉表：行=12类，列=5行政层级；ri 非空时累加到 crossSum（合计卡不再累加）
+      function crossTable(mx,ri){
+        var h='<div class="rgn-xt">';
+        h+='<div class="rgn-xt__h rgn-xt__h--cat">类别</div>';
+        LV_ORDER.forEach(function(k){
+          h+='<div class="rgn-xt__h" style="border-top:2px solid '+(LV_COLORS[k]||"#8a97aa")+'">'+esc(LV_NAMES[k]||String(k))+'</div>';
         });
-        row+='<td class="num total">'+rowsum+'</td></tr>';
-        html+=row;
-        grand+=rowsum; // 每地区一行，累加其全类别合计，供合计行「总计」
+        CAT_ORDER.forEach(function(k,i){
+          h+='<div class="rgn-xt__rowcat" style="border-left:3px solid '+(CAT_COLORS[k]||"#8a97aa")+'" title="'+esc(CAT_NAMES[k]||String(k))+'">'+esc(CAT_SHORT[k]||CAT_NAMES[k]||String(k))+'</div>';
+          LV_ORDER.forEach(function(lv,j){
+            var v=(mx&&mx[i]&&mx[i][j])||0;
+            var regAttr=(ri===null||ri===undefined)?"":' data-reg="'+ri+'"';
+            h+='<div class="rgn-xt__n'+(v?' has-data':'')+'" data-cat="'+k+'" data-lv="'+lv+'"'+regAttr+' title="'+esc(CAT_NAMES[k]||String(k))+' · '+esc(LV_NAMES[lv]||String(lv))+'：'+v+' 家">'+v+'</div>';
+            if(ri!==null&&ri!==undefined) crossSum[i][j]+=v;
+          });
+        });
+        h+='<div class="rgn-xt__rowcat rgn-xt__rowcat--total">列合计</div>';
+        LV_ORDER.forEach(function(lv,j){
+          var colsum=0;
+          for(var i=0;i<CAT_ORDER.length;i++) colsum+=(mx&&mx[i]&&mx[i][j])||0;
+          h+='<div class="rgn-xt__n rgn-xt__n--total">'+colsum+'</div>';
+        });
+        h+='</div>';
+        return h;
+      }
+      regs.forEach(function(r,ri){
+        var mx=r.crossMatrix;
+        var rowTotal=0;
+        if(mx) for(var i=0;i<CAT_ORDER.length;i++) for(var j=0;j<LV_ORDER.length;j++) rowTotal+=(mx[i]&&mx[i][j])||0;
+        html+='<div class="rgn-card">'+
+                '<div class="rgn-card__hd"><span class="rgn-card__nm">'+esc(r.name)+'</span>'+
+                '<span class="rgn-card__sum">小计 <b>'+rowTotal+'</b></span></div>'+
+                crossTable(mx,ri)+
+              '</div>';
       });
-      html+='<tr class="stats-row-total"><td class="cat">合计</td>';
-      CAT_ORDER.forEach(function(k,ci){ html+='<td class="num">'+sum[ci]+'</td>'; });
-      html+='<td class="num total">'+grand+'</td></tr>';
-      html+='</tbody></table>';
+      var grand=0;
+      for(var i=0;i<CAT_ORDER.length;i++) for(var j=0;j<LV_ORDER.length;j++) grand+=crossSum[i][j];
+      html+='<div class="rgn-card rgn-card--total">'+
+              '<div class="rgn-card__hd"><span class="rgn-card__nm">合计</span>'+
+              '<span class="rgn-card__sum">总计 <b>'+grand+'</b></span></div>'+
+              crossTable(crossSum,null)+
+            '</div>';
+      html+='</div>';
       regionQueryTable.innerHTML=html;
-      // 数据来源标注
-      regionQueryResultNote.textContent="数据来源：按统一社会信用代码去重后的主体清单，按省/地市/区县·区/街道·镇·乡四级区域归集，仅列示公开登记信息，供行内政务合作分类参考；点击类别名称或数字可查看具体单位明细。";
+      regionQueryResultNote.textContent="数据来源：按统一社会信用代码去重后的主体清单，按省/地市/区县·区/街道·镇·乡四级区域归集，仅列示公开登记信息，供行内政务合作分类参考；表格按机构类别（12类）× 行政层级（5级）交叉列示，点击数字可查看具体单位明细（公办校明细按学段排序）。";
     }
 
-    // —— 点击类别栏目/数字 → 加载对应地市分片，反查具体单位明细，复用 pinModal 展示 ——
+    // —— 点击交叉表数字 → 加载对应分片，按「类别 + 行政层级」双条件反查单位明细 ——
     var regionDetailLoading=false;
     function catName(k){ return CAT_NAMES[k]||("类别"+k); }
-    // 按区域的 srcs/refs 从分片中筛出指定类别的单位行
-    function collectRegionUnits(reg,catBit,chunks){
+    function crossName(catBit,lvCode){
+      return catName(catBit)+" · "+(LV_NAMES[lvCode]||("层级"+lvCode));
+    }
+    function collectRegionUnits(reg,catBit,lvCode,chunks){
       var out=[], seen={};
-      function addRow(chunkIdx,rowIdx){
-        var arr=chunks[chunkIdx]; if(!arr) return;
-        var row=arr[rowIdx]; if(!row) return;
-        if(Number(row[1])!==Number(catBit)) return; // 类别位互斥匹配
+      function hit(row){
+        if(catBit!=null && Number(row[1])!==Number(catBit)) return false;
+        if(lvCode!=null && Number(row[2])!==Number(lvCode)) return false;
+        return true;
+      }
+      function push(row){
         var nm=String(row[0]||"").trim(); if(!nm||seen[nm]) return;
         seen[nm]=1;
-        out.push({n:nm, d:String(row[3]||""), a:String(row[4]||"")});
+        // 学段码来自分片 row[11]，供公办校清单排序使用
+        out.push({n:nm, d:String(row[3]||""), a:String(row[4]||""),
+                  seg:(row[11]==null?0:Number(row[11]))});
+      }
+      function addRow(chunkIdx,rowIdx){
+        var arr=chunks[chunkIdx]; if(!arr) return;
+        var row=arr[rowIdx]; if(!row||!hit(row)) return;
+        push(row);
       }
       if(reg.refs && reg.refs.length){ // 街道：精确行引用
         reg.refs.forEach(function(p){ addRow(p[0],p[1]); });
@@ -2115,68 +2168,81 @@ html = r"""<!DOCTYPE html>
           if(!arr) return;
           for(var i=0;i<arr.length;i++){
             var row=arr[i];
-            if(Number(row[1])!==Number(catBit)) continue;
+            if(!hit(row)) continue;
             if(dname && String(row[3]||"").trim()!==dname) continue;
-            var nm=String(row[0]||"").trim(); if(!nm||seen[nm]) continue;
-            seen[nm]=1;
-            out.push({n:nm, d:String(row[3]||""), a:String(row[4]||"")});
+            push(row);
           }
         });
       }
       return out;
     }
-    function showRegionDetail(regIdx,catBit){
+    function showRegionDetail(regIdx,catBit,lvCode){
       var reg=regionQuerySelected[regIdx]; if(!reg) return;
       var need={};
       if(reg.refs) reg.refs.forEach(function(p){ need[p[0]]=1; });
       if(reg.srcs) reg.srcs.forEach(function(s){ need[s[0]]=1; });
       var ids=Object.keys(need).map(Number);
-      if(!ids.length){ openUnitList([],reg,catBit); return; }
+      if(!ids.length){ openUnitList([],reg,catBit,lvCode); return; }
       if(regionDetailLoading) return;
       regionDetailLoading=true;
-      openLoading("正在加载"+esc(reg.name)+" · "+catName(catBit)+"单位明细…");
+      openLoading("正在加载"+esc(reg.name)+" · "+esc(crossName(catBit,lvCode))+"单位明细…");
       Promise.all(ids.map(function(i){ return loadChunk(i).catch(function(){ return []; }); }))
         .then(function(chunks){
           regionDetailLoading=false;
           var map={}; ids.forEach(function(id,k){ map[id]=chunks[k]; });
-          var list=collectRegionUnits(reg,catBit,map);
-          openUnitList(list,reg,catBit);
+          var list=collectRegionUnits(reg,catBit,lvCode,map);
+          openUnitList(list,reg,catBit,lvCode);
         });
     }
     function openLoading(msg){
       pinCard.innerHTML='<div class="pin-card__hd"><div class="pin-card__ttl">'+msg+'</div></div>';
       pinModal.classList.add("on");
     }
-    function openUnitList(list,reg,catBit){
-      var arr=list.map(function(x){ return {n:x.n,addr:x.a||x.d||"地址未收录",d:x.d}; });
-      var rows='<div class="pin-card__hd"><div class="pin-card__ttl">'+esc(reg.name)+" · "+catName(catBit)+
+    function openUnitList(list,reg,catBit,lvCode){
+      var nm=crossName(catBit,lvCode);
+      var arr=list.map(function(x){ return {n:x.n,addr:x.a||x.d||"地址未收录",d:x.d,seg:(x.seg==null?0:Number(x.seg))}; });
+      // 公办校清单按学段排序：大学/高职→高中→初中→小学→幼儿园→其他；同学段内按名称排序
+      var bySeg=(Number(catBit)===4);
+      if(bySeg){
+        arr.sort(function(a,b){
+          var ia=SEG_ORDER.indexOf(a.seg), ib=SEG_ORDER.indexOf(b.seg);
+          if(ia<0) ia=SEG_ORDER.length;
+          if(ib<0) ib=SEG_ORDER.length;
+          if(ia!==ib) return ia-ib;
+          return String(a.n).localeCompare(String(b.n),"zh-CN");
+        });
+      }
+      var rows='<div class="pin-card__hd"><div class="pin-card__ttl">'+esc(reg.name)+" · "+esc(nm)+
         ' 单位明细（'+arr.length+' 家）</div><button class="pin-card__x" data-close="1" aria-label="关闭">×</button></div>'+
-        '<p class="pin-card__sub">下列为构成该统计数字的具体单位；点击单位可查看主要信息。</p>';
+        '<p class="pin-card__sub">下列为构成该统计数字的具体单位'+(bySeg?'（按学段：大学/高职、高中、初中、小学、幼儿园、其他排序）':'')+'；点击单位可查看主要信息。</p>';
       if(!arr.length){
-        rows+='<div class="tip">该区域该类别暂无可展示的单位明细。</div>';
+        rows+='<div class="tip">该区域该类别该层级暂无可展示的单位明细。</div>';
       }else{
         var LIM=200;
         arr.slice(0,LIM).forEach(function(x,i){
-          rows+='<div class="pin-card__li" data-pi="'+i+'"><div class="a">'+(i+1)+'. '+esc(x.n)+'</div>'+
+          var tag=bySeg?' <span class="seg-tag" style="color:'+(SEG_COLORS[x.seg]||"#8a97aa")+'">['+esc(SEG_NAMES[x.seg]||"其他")+']</span>':'';
+          rows+='<div class="pin-card__li" data-pi="'+i+'"><div class="a">'+(i+1)+'. '+esc(x.n)+tag+'</div>'+
                 '<div class="b">'+esc(x.addr)+'</div></div>';
         });
         if(arr.length>LIM) rows+='<div class="pin-card__more">仅展示前 '+LIM+' 家，共 '+arr.length+' 家。</div>';
       }
       pinCard.innerHTML=rows;
-      pinCard._items=arr.map(function(x){ return {n:x.n,a:x.addr,d:x.d,lv:"",cat:catName(catBit)}; });
+      pinCard._items=arr.map(function(x){ return {n:x.n,a:x.addr,d:x.d,lv:"",cat:nm,seg:x.seg}; });
       pinModal.classList.add("on");
     }
     regionQueryTable.addEventListener("click",function(e){
       var t=e.target;
       while(t && t!==regionQueryTable && !(t.getAttribute && (t.getAttribute("data-cat")!==null))) t=t.parentNode;
       if(!t || t===regionQueryTable) return;
-      var cat=parseInt(t.getAttribute("data-cat"),10); if(!cat) return;
+      var cat=parseInt(t.getAttribute("data-cat"),10);
+      var lvAttr=t.getAttribute("data-lv"); if(isNaN(cat)||lvAttr===null||lvAttr==="") return;
+      var lv=parseInt(lvAttr,10);
       var regEl=t.getAttribute("data-reg");
-      if(regEl!==null && regEl!=="") showRegionDetail(parseInt(regEl,10),cat);
-      else { // 点击栏目名称：汇总所有已选地区该类别，等待全部加载后一次性展示
+      if(regEl!==null && regEl!=="") showRegionDetail(parseInt(regEl,10),cat,lv);
+      else { // 点击合计卡数字：汇总所有已选地区该类别该层级
         if(regionDetailLoading) return;
         regionDetailLoading=true;
-        openLoading("正在加载所选地区 · "+catName(cat)+"单位明细…");
+        openLoading("正在加载所选地区 · "+esc(crossName(cat,lv))+"单位明细…");
         var jobs=regionQuerySelected.map(function(r){
           var need={};
           if(r.refs) r.refs.forEach(function(p){ need[p[0]]=1; });
@@ -2185,14 +2251,14 @@ html = r"""<!DOCTYPE html>
           return Promise.all(ids.map(function(i){ return loadChunk(i).catch(function(){ return []; }); }))
             .then(function(chunks){
               var map={}; ids.forEach(function(id,k){ map[id]=chunks[k]; });
-              return collectRegionUnits(r,cat,map);
+              return collectRegionUnits(r,cat,lv,map);
             });
         });
         Promise.all(jobs).then(function(groups){
           regionDetailLoading=false;
           var merged=[], seen={};
           groups.forEach(function(g){ g.forEach(function(u){ if(!seen[u.n]){ seen[u.n]=1; merged.push(u); } }); });
-          openUnitList(merged,{name:"所选地区"},cat);
+          openUnitList(merged,{name:"所选地区"},cat,lv);
         });
       }
     });
@@ -2384,6 +2450,8 @@ html = r"""<!DOCTYPE html>
         chunks.forEach(function(rows,j){
           var cityName=need[j].name;
           (rows||[]).forEach(function(r){
+            // 无坐标主体（区域统计纳入，但坐标为空）不参与半径测算与地图落点，避免 haversine 误算
+            if(r[5]==null || r[6]==null || r[5]==="" || r[6]==="") return;
             var d=haversineM(radCenter.lat,radCenter.lng,r[5],r[6]);
             var hv=r[10]? (function(){ try{ return JSON.parse(r[10]); }catch(err){ return null; } })() : null;
             if(d<=km*1000) out.push({n:r[0],c:r[1],l:r[2],d:r[3],a:r[4],e:r[7],city:cityName,
