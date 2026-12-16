@@ -11,10 +11,11 @@
   - 「经纬度」列为「经度,纬度」GCJ-02，沿用总表坐标与坐标来源/解析精度。
   - 只提取业务所需最小字段；法定代表人（单位负责人）与经营范围作为补充公开登记字段落前端，
     经营范围按 120 字截断（前端折叠显示），负责人按 40 字截断；缺失一律留空、前端如实标注未列示。
-  - 12 类互斥：总表「来源企业类型」已是一行一类、跨表同码去重，直接一对一映射类别位，
-    统计加总等于去重主体数；不再做「学校/医院从事业单位剔除」的复发重分类（总表已按名称修正归类）。
-  - 无坐标主体（约 9864 行，多为机关原始源重建未编码）：保留纳入「区域统计」总量，
-    但不写入地市分片（半径查询/地图只测算有坐标主体），manifest 分别标注两者口径。
+  - 12 类互斥：总表「来源企业类型」一行一类、跨表同码去重；其中事业单位清单内实为学校/医院的
+    主体（总表未逐条修正）按名称复发改判为公办校(4)/医院(16)，其余一对一映射类别位，
+    统计加总仍等于去重主体数。
+  - 无坐标主体（约 1.4 万行，多为机关原始源重建未编码）：坐标字段写 null 后同样写入地市分片，
+    确保区域统计与点击下钻口径一致；半径查询/地图在前端跳过空坐标主体，不参与距离测算。
   - 按地市切片，前端依查询圆外接矩形与市域包围盒相交情况按需加载，避免一次性下载全量数据。
 """
 import json
@@ -71,6 +72,57 @@ LEVEL_CODE = {"中央级": 1, "省属": 2, "市属": 3, "区县属": 4, "街镇�
 LEVEL_LABEL = {"0": "未标明", "1": "中央级", "2": "省属", "3": "市属", "4": "区县属", "5": "街镇属"}
 SCHOOL_TYPE = {"幼儿园": "幼儿园", "学前教育": "幼儿园", "小学": "小学",
                "中学": "中学", "初中": "中学", "高中": "高中", "高校": "高校"}
+
+# —— 公办校学段（仅对 bit=4 主体赋值，写成分片 row[11]）——
+# 展示顺序：大学/高职 → 高中 → 初中 → 小学 → 幼儿园 → 其他。
+# 口径说明：源数据无学段列，按名称关键词识别；「XX中学」多为完全中学，
+# 其中「第X中学/实验/外国语/附属」归高中，明确的「初级中学/初中」归初中，
+# 其余「XX中学」归初中；无法判断的「XX学校/实验学校」归其他。
+SEG_ORDER = [1, 2, 3, 4, 5, 0]  # 展示顺序：大学高职/高中/初中/小学/幼儿园/其他
+SEG_LABEL = {"0": "其他", "1": "大学/高职", "2": "高中", "3": "初中", "4": "小学", "5": "幼儿园"}
+SEG_POS_UNI = ["大学", "学院", "高校", "职业技术", "技师", "中专", "中职", "高职", "高等", "中等职业"]
+SEG_POS_KG = ["幼儿园", "幼稚园", "学前"]
+SEG_POS_PRIM = ["小学"]
+# 职教强标识：中专/中职/高职/职业高中等归「大学/高职」。优先于中小学词，
+# 避免「XX职业中专学校（XX第X中学）」这类双牌校被括号别名带进中学组。
+SEG_POS_VOC = ["中专", "中职", "高职", "职业技术", "技师", "中等职业",
+               "职业中专", "职业学校", "职业高中", "职业高级", "职业中学"]
+
+
+def school_seg(name, cur_bit):
+    """仅对公办校(bit=4)按名称判定学段码；其余主体返回0。
+
+    判定优先级：先按具体办学层次词（幼儿园→小学→初中→中学/高中）判定，
+    高校/职教关键词只作兜底。这样「XX大学/学院附属X小学/中学/幼儿园」
+    由后缀决定学段，不会被名称中出现的「大学/学院」误判为高校，例如
+    「福建省福州教育学院附属第二小学」应归小学(4)而非大学/高职(1)。
+    """
+    if cur_bit != 4:
+        return 0
+    n = str(name or "")
+    # 1) 幼儿园（含学前/幼稚园）
+    if any(k in n for k in SEG_POS_KG):
+        return 5
+    # 2) 职教强标识（中专/职高/技师等）归大学/高职，先于中小学词判定
+    if any(k in n for k in SEG_POS_VOC):
+        return 1
+    # 3) 小学（含「XX大学/学院附属X小学」）
+    if "小学" in n:
+        return 4
+    # 3) 初中
+    if "初级中学" in n or "初中" in n:
+        return 3
+    # 4) 中学/高中：第X中学、实验/外国语/附属/高级/完全中学 → 高中，其余 → 初中
+    if "中学" in n or "高中" in n or "高级中" in n:
+        import re as _re
+        if _re.search(r"第[一二三四五六七八九十百0-9]+中学", n) or any(
+                k in n for k in ("实验", "外国语", "附属", "高级", "完全中学")):
+            return 2
+        return 3
+    # 5) 高校/职教兜底：大学、学院、职业技术、技师、中专、高职等
+    if any(k in n for k in SEG_POS_UNI):
+        return 1
+    return 0
 
 # —— 事业单位清单按名称复发识别（仅对最终仍落 bit=2 的主体生效）——
 # 事业单位清单中含大量实为学校/医院的名称，但原清单未单独归类，导致事业单位虚高、
@@ -244,6 +296,10 @@ def load_rows():
         if bit is None:
             unknown_cat += 1
             continue
+        # 事业单位清单中含大量实为学校/医院的名称（如「福建省福州第一中学」来源类型仍为
+        # 「事业单位」），总表并未逐条修正。这里按名称复发识别补判：学校→公办校(4)、
+        # 医院→医院(16)，保证类别×层级交叉统计与实际机构性质一致。仅对 bit=2 生效。
+        bit = reclass_by_name(name, bit)
         credit = norm_text(row[idx["统一社会信用代码"]]) if "统一社会信用代码" in idx else ""
         city_raw = norm_text(row[idx["市"]]) if "市" in idx else ""
         district = norm_text(row[idx["区县"]] if "区县" in idx else "", 20)
@@ -350,12 +406,16 @@ def build_region_stats(merged):
 def main():
     all_recs, geo_recs, stats = load_rows()
     buckets = {c: [] for c in CITY_ORDER}
-    for rec in geo_recs.values():  # 仅有效坐标主体入分片
+    # 2026-12-15 修复：分片纳入全量主体（含无坐标），使「区域统计」与「点击下钻明细」口径一致。
+    # 无坐标主体（y=None）坐标字段写 None，前端半径查询须跳过（见 build_index.py runRadius 守卫），
+    # 但区域统计与明细反查（仅用 n/c/d/a 字段）不受影响。
+    for rec in all_recs.values():  # 全量主体入分片：有坐标用于半径/地图，无坐标仅用于统计与明细
         if rec["city"] not in buckets:
             continue
         buckets[rec["city"]].append([
             rec["n"], rec["c"], rec["l"], rec["d"], rec["a"], rec["y"], rec["x"], rec["e"],
-            rec.get("h", ""), rec.get("b", ""), rec.get("s", "")
+            rec.get("h", ""), rec.get("b", ""), rec.get("s", ""),
+            school_seg(rec["n"], rec["c"])
         ])
 
     os.makedirs(OUT, exist_ok=True)
@@ -364,9 +424,10 @@ def main():
     for i, city in enumerate(CITY_ORDER):
         rows = buckets[city]
         rows.sort(key=lambda r: r[0])
-        lats = [r[5] for r in rows]
-        lngs = [r[6] for r in rows]
-        bbox = [min(lats), max(lats), min(lngs), max(lngs)] if rows else [0, 0, 0, 0]
+        # bbox 仅用有坐标主体计算（无坐标主体不参与地图视野判断与半径测算）
+        lats = [r[5] for r in rows if r[5] is not None]
+        lngs = [r[6] for r in rows if r[6] is not None]
+        bbox = [min(lats), max(lats), min(lngs), max(lngs)] if lats and lngs else [0, 0, 0, 0]
         js = ("window.NEARBY_CHUNK=window.NEARBY_CHUNK||{};"
               "window.NEARBY_CHUNK[%d]=%s;\n" %
               (i, json.dumps(rows, ensure_ascii=False, separators=(",", ":"))))
