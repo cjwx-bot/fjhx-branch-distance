@@ -2204,20 +2204,20 @@
     // 页面始终不携带任何地图 Key、不直连任何地图域名；定位来源逐次如实标注。
     // 跨域代理 URL（构建时注入）：非空时查询阶段经该 URL 调主链接后端 /api/geo 取真实坐标；
     // 留空则使用同源相对路径（主链接Web渲染）。两种方式均不向前端暴露任何地图 Key。
-    var GEO_PROXY = "";
+    var GEO_PROXY = "https://fjhx-branch-distance.app.workbuddy.host/api/geo?sharecode=RTP3JR7MH6&name=";
     // 单位画像跨域代理 URL（构建时注入）：非空时「编制参阅材料」与结果内联卡片经该 URL 调主链接后端
     // /api/profile 取启信慧眼单位画像；留空则使用同源相对路径（主链接 Web 渲染，后端直供）。
     // 两种方式均不向前端暴露任何 Key（启信慧眼 Key 仅服务端持有），亦不直连商业数据域名。
-    var PROFILE_PROXY = "";
+    var PROFILE_PROXY = "https://fjhx-branch-distance.app.workbuddy.host/api/profile?sharecode=RTP3JR7MH6&name=";
     // 机构名称联想跨域代理 URL（构建时注入）：非空时静态版经该 URL 调主链接后端 /api/suggest
     // 取高德实时相近机构名；留空则使用同源相对路径（主链接 Web 渲染）。两者均前端零 Key。
-    var SUGGEST_PROXY = "";
+    var SUGGEST_PROXY = "https://fjhx-branch-distance.app.workbuddy.host/api/suggest?sharecode=RTP3JR7MH6&name=";
     // 街道底图瓦片代理（构建时注入）：主站留空使用同源 /api/tiles?；静态版注入主站完整 URL。
     // 页面只向该 URL 请求瓦片图片，不直连任何地图域名、不携带任何 Key。
-    var TILE_BASE = "" || "/api/tiles?";
+    var TILE_BASE = "https://fjhx-branch-distance.app.workbuddy.host/api/tiles?sharecode=RTP3JR7MH6&" || "/api/tiles?";
     // 联网核验检索代理 URL（构建时注入）：非空时编制阶段经该 URL 调主链接后端 /api/search
     // 检索公开网页线索；留空则使用同源相对路径。前端零 Key，不直连任何搜索域名。
-    var SEARCH_PROXY = "";
+    var SEARCH_PROXY = "https://fjhx-branch-distance.app.workbuddy.host/api/search?sharecode=RTP3JR7MH6&name=";
     // 由跨域代理 URL 推导「完整版（实时定位）」主页，用于实时定位通道不可用时的自愈跳转。
     // 主链接（同源）GEO_PROXY 为空 → BACKEND_HOME 为空 → 不渲染自愈入口。
     var BACKEND_HOME = (function(){
