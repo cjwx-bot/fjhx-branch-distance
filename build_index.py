@@ -120,7 +120,7 @@ NEARBY_MANIFEST_JSON = os.path.join(BASE, "nearby_data", "manifest.json")
 with open(NEARBY_MANIFEST_JSON, "r", encoding="utf-8") as _f:
     NEARBY_MANIFEST = json.load(_f)
 NEARBY_MANIFEST_JS = json.dumps(NEARBY_MANIFEST, ensure_ascii=False, separators=(",", ":"))
-NEARBY_VER = "20261220a"   # 数据重建后递增（2026-12-20：机构整合总表升级 20261208→20261220，124511 主体，坐标按信用代码继承，学校/医院由 reclass_by_name 恢复），用于分片 URL 绕缓存
+NEARBY_VER = "20261220b"   # 数据重建后递增（2026-12-20b：行政层级剔除未标明、收敛为 4 级「中央属/省属/市属/区县属」，中央属映射修复，交叉表/筛选同步），用于分片 URL 绕缓存
 
 # 机构名称本地联想词库（2026-11-08）：公开级画像库 8 家 + 核验资料库 4 家的规范名与别名，
 # 构建时内联。后端联想限流/不可达时前端仍即时给出候选（零网络请求），且只给已核验主体、不伪造。
@@ -375,7 +375,7 @@ html = r"""<!DOCTYPE html>
     .rgn-card__sum b{font-size:12px;color:var(--brand-deep);font-variant-numeric:tabular-nums}
     .rgn-card__grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:5px;padding:8px}
     .rgn-card__grid--lv{grid-template-columns:repeat(5,minmax(0,1fr))}
-    .rgn-xt{display:grid;grid-template-columns:1.15fr repeat(5,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:8px;overflow:hidden;margin:8px}
+    .rgn-xt{display:grid;grid-template-columns:1.15fr repeat(4,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:8px;overflow:hidden;margin:8px}
     .rgn-xt__h,.rgn-xt__rowcat,.rgn-xt__n{background:#fff;min-width:0;padding:6px 2px;text-align:center;font-size:9.5px;line-height:1.25;overflow:hidden}
     .rgn-xt__h{background:var(--brand-soft);color:var(--brand-deep);font-weight:700;font-size:9px}
     .rgn-xt__h--cat{text-align:left;padding-left:6px}
@@ -805,12 +805,10 @@ html = r"""<!DOCTYPE html>
           <!-- 12 类类别筛选按钮由 JS 依 manifest.catOrder 动态插入（见 initCatChips） -->
           <select class="rad-mini" id="radLevel">
             <option value="">全部层级</option>
-            <option value="1">中央级</option>
+            <option value="1">中央属</option>
             <option value="2">省属</option>
             <option value="3">市属</option>
             <option value="4">区县属</option>
-            <option value="5">街镇属</option>
-            <option value="0">未标明</option>
           </select>
           <input class="rad-mini" id="radKeyword" type="text" placeholder="名称关键词" maxlength="30">
           <div class="rad-filter-sep"></div>
@@ -2009,10 +2007,10 @@ html = r"""<!DOCTYPE html>
         regionQueryResults=$("regionQueryResults"), regionQueryResultTitle=$("regionQueryResultTitle"),
         regionQueryTable=$("regionQueryTable"), regionQueryResultNote=$("regionQueryResultNote");
     var CAT_ORDER=CAT_BITS.slice();
-    // 行政层级维度：0 未标明 / 1 中央级 / 2 省属 / 3 市属 / 4 区县属（街镇属 5 当前数据为 0，不展示）
-    var LV_ORDER=[0,1,2,3,4];
-    var LV_NAMES={0:"未标明",1:"中央级",2:"省属",3:"市属",4:"区县属"};
-    var LV_COLORS={0:"#9aa5b5",1:"#b03a2e",2:"#7b5cc4",3:"#1a5bb8",4:"#1f9d57"};
+    // 行政层级维度（2026-12-20 收敛为实际 4 级，新表已剔除未标明）：1 中央属 / 2 省属 / 3 市属 / 4 区县属
+    var LV_ORDER=[1,2,3,4];
+    var LV_NAMES={1:"中央属",2:"省属",3:"市属",4:"区县属"};
+    var LV_COLORS={1:"#b03a2e",2:"#7b5cc4",3:"#1a5bb8",4:"#1f9d57"};
     // 公办校学段：展示顺序 大学/高职 → 高中 → 初中 → 小学 → 幼儿园 → 其他
     var SEG_ORDER=[1,2,3,4,5,0];
     var SEG_NAMES={0:"其他",1:"大学/高职",2:"高中",3:"初中",4:"小学",5:"幼儿园"};
@@ -2088,7 +2086,7 @@ html = r"""<!DOCTYPE html>
       regionQueryResultTitle.textContent="所选地区统计（共 "+regs.length+" 个地区，按机构类别 × 行政层级交叉列示；点击数字可查看具体单位明细）";
       var html='<div class="rgn-list">';
       var crossSum=CAT_ORDER.map(function(){return LV_ORDER.map(function(){return 0;});});
-      // 交叉表：行=12类，列=5行政层级；ri 非空时累加到 crossSum（合计卡不再累加）
+      // 交叉表：行=12类，列=4行政层级；ri 非空时累加到 crossSum（合计卡不再累加）
       function crossTable(mx,ri){
         var h='<div class="rgn-xt">';
         h+='<div class="rgn-xt__h rgn-xt__h--cat">类别</div>';
@@ -2132,7 +2130,7 @@ html = r"""<!DOCTYPE html>
             '</div>';
       html+='</div>';
       regionQueryTable.innerHTML=html;
-      regionQueryResultNote.textContent="数据来源：按统一社会信用代码去重后的主体清单，按省/地市/区县·区/街道·镇·乡四级区域归集，仅列示公开登记信息，供行内政务合作分类参考；表格按机构类别（12类）× 行政层级（5级）交叉列示，点击数字可查看具体单位明细（公办校明细按学段排序）。";
+      regionQueryResultNote.textContent="数据来源：按统一社会信用代码去重后的主体清单，按省/地市/区县·区/街道·镇·乡四级区域归集，仅列示公开登记信息，供行内政务合作分类参考；表格按机构类别（12类）× 行政层级（4级：中央属/省属/市属/区县属）交叉列示，点击数字可查看具体单位明细（公办校明细按学段排序）。";
     }
 
     // —— 点击交叉表数字 → 加载对应分片，按「类别 + 行政层级」双条件反查单位明细 ——
