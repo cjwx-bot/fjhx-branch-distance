@@ -120,7 +120,7 @@ NEARBY_MANIFEST_JSON = os.path.join(BASE, "nearby_data", "manifest.json")
 with open(NEARBY_MANIFEST_JSON, "r", encoding="utf-8") as _f:
     NEARBY_MANIFEST = json.load(_f)
 NEARBY_MANIFEST_JS = json.dumps(NEARBY_MANIFEST, ensure_ascii=False, separators=(",", ":"))
-NEARBY_VER = "20261216a"   # 数据重建后递增（2026-12-16：公办校学段分类修正——「XX学院附属X小学」归位小学、职教强标识优先，分片学段码 row[11] 重建），用于分片 URL 绕缓存
+NEARBY_VER = "20261220a"   # 数据重建后递增（2026-12-20：机构整合总表升级 20261208→20261220，124511 主体，坐标按信用代码继承，学校/医院由 reclass_by_name 恢复），用于分片 URL 绕缓存
 
 # 机构名称本地联想词库（2026-11-08）：公开级画像库 8 家 + 核验资料库 4 家的规范名与别名，
 # 构建时内联。后端联想限流/不可达时前端仍即时给出候选（零网络请求），且只给已核验主体、不伪造。
